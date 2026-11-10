@@ -6,8 +6,10 @@ resource: /doc/entry/README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#high
 date: 2026-11-06
-updated: {by: "model:openai/gpt-6-astra", at: 2026-11-10}
+updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-10}
 sources:
+  - resource: opencode://ses_e39133304ffeYEaV6FnA6G2yXN
+    title: Tolerate observed non-tmux-safe session names in inventories while keeping creation validation strict; close the reported CLI-vs-lib divergence
   - resource: opencode://ses_e4e2be9c6ffe1NOXcKTwKGp6fj
     title: Add a prominent lifecycle overview and diagram reading map; align resolution guards with their native owners
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
@@ -233,7 +235,7 @@ are ordinary Rust; the error guard finishes **before** the function emits
 
 ```mermaid
 flowchart TD
-    input["Complete session observation"] --> validate["WorkspaceCatalog::from_read<br/>Validate names, unique IDs/names, printable groups"]
+    input["Complete session observation"] --> validate["WorkspaceCatalog::from_read<br/>Tolerate observed names; enforce nonempty names,<br/>unique IDs/names, printable groups"]
     validate --> resolve["resolve_session(catalog, intent)<br/>Result: optional WorkspaceMatch or typed error"]
     resolve --> literal{"Exact raw session name?"}
     literal -->|yes| exact["workspace::select pins that view<br/>MatchReason::Literal"]
@@ -245,7 +247,7 @@ flowchart TD
     option -->|yes| selected["WorkspaceMatch: work key, anchor fingerprint,<br/>view ref, matched_by, issuing request"]
     option -->|no| missing["Ok(None) -> chart continues to project scope"]
     exact --> selected
-    validate -.->|invalid| error
+    validate -.->|corrupt| error
 ```
 
 Exact aliases are not a separate search pass: an alias's score equals the
@@ -269,6 +271,21 @@ choosing a winner.
   `TTA_SATELLITE_PREFIX`; explicit CLI wins. Rust callers set
   `EntryIntent::satellite_prefix`. SSH uses target environment, never the
   caller's local prefix variable.
+- **Observed inventories tolerate non-tmux-safe names; creation never does.**
+  Live servers can hold sessions named like a dotted `zerofs.md` (created
+  outside tta). Such sessions stay matchable — literal and substring ranking
+  treat their names as plain text — and enterable, because existing-session
+  entry attaches by canonical server-local session ID, never by name. They
+  appear in completion (control-character names stay outside the
+  line-oriented protocol). Only genuine inventory corruption refuses the read:
+  empty names, duplicate IDs or literal names, and empty/unprintable actual
+  groups. Everything tta *creates* is still strictly validated: a new session
+  name (`--session-name` or a project basename) with `.`, `:` or control
+  characters is rejected, never sanitized or normalized. Satellite allocation
+  whose derived name would inherit such characters from its anchor's workspace
+  refuses clearly at binding — before any effect — with
+  `EntryError::UnsafeSatelliteName`; renaming the anchor session is the
+  user's choice, and entering it directly (shared view) keeps working.
 - A prefix must be nonempty and tmux-session-name-safe: no `.`, `:` or control
   characters. Explicit empty prefix is an error. Empty environment values are
   unset, consistently with existing environment policy.

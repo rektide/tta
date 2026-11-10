@@ -1,13 +1,15 @@
 ---
 type: ConsumerAccount
 title: term-preserver — owned entry attempts and delegated terminal effects
-description: Implemented 0.8.0 adoption through EntryAttempt, observe and execute interpreters with CatalogQuery completion, explicit grouping and consumer-owned transport/master/retry, verified by actual local/SSH consumer retries
+description: Implemented 0.8.0→0.9.0 adoption through EntryAttempt, observe and execute interpreters with CatalogQuery completion, explicit grouping and consumer-owned transport/master/retry, verified by actual local/SSH consumer retries
 resource: /doc/consumer/term-preserver.md
 status: implemented
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-27
 updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-10}
 sources:
+  - resource: opencode://ses_e39133304ffeYEaV6FnA6G2yXN
+    title: Reconcile the dot-named-session CLI-vs-lib divergence, move the consumer to 0.9.0 pins and record observed-name tolerance
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
     title: Promote the consumer account to the 0.8.0 entry-attempt call sites, catalog completion and actual retry evidence
   - resource: opencode://ses_e3d19979bffe2Eu6JnXnb11i7H
@@ -36,8 +38,11 @@ sources:
 
 [term-preserver's launch guide](file:///home/rektide/src/term-preserver/doc/launch/README.md)
 owns consumer behavior. Under its `tta-lib` feature the consumer now embeds
-the **0.8.0** tta packages (exact internal pins; the consumer's own public
-version stays 0.2.0). Both embedded call sites — local
+the **0.9.0** tta packages (exact internal pins; the consumer's own public
+version stays 0.2.0). The 0.9.0 bump is an API marker, not a call-site
+change: the consumer's embedded entry call sites and completion queries are
+untouched, and `Stopped` causes surface through the same
+`launcher::embedded_tta` error mapping. Both embedded call sites — local
 (`launcher::embedded_tta`) and SSH (`launcher::embedded_ssh`) — acquire one
 `tta_launcher::entry::EntryAttempt` with explicit, presence-based
 `context::Overrides` and an `EntryIntent` whose view maps its explicit
@@ -61,6 +66,28 @@ Completion under `tta-lib` now queries the read-only
 **non-library build keeps its own standalone completion and roots policy**;
 that is a retained real feature obligation of the classic/no-`tta-lib`
 configuration, not a debt to be replaced by mandatory embedding.
+
+## Dot-named sessions and the reported backend divergence
+
+The 2026-11-10 deployment reported that on a private-socket fixture with a
+dot-named session (`n.md`), the consumer's `tta-lib` mode failed at
+`launcher.rs:571` while its configured `tta-cli` path succeeded. Source and
+receipt reconciliation found **no CLI-vs-lib code divergence**: the `tta-cli`
+mode execs the installed `tta` binary built from the same commit as the
+embedded packages, and both drive the identical
+`WorkspaceCatalog::from_read` inventory validation. The reproduced success
+was fixture timing — `/tmp/cp-tta/repro.sock`'s server was started by the
+CLI launch itself (socket created 06:05:06.26, capture complete 06:05:06.47),
+so that run observed an empty inventory; the dot-named session was added
+before the `tta-lib` run 15 seconds later, which then failed. Re-running the
+installed CLI against a live dot-named fixture fails identically to the
+embedded path, and tta 0.9.0 tolerates observed non-tmux-safe names in both
+paths (tta ticket `tta-observed-session-names`): live servers with sessions
+like `zerofs.md` keep working for existing-session entry and project creation
+through both consumer backends, while creation validation stays strict and
+satellite allocation from such an anchor stops with
+`EntryError::UnsafeSatelliteName` before any effect — surfaced by the
+consumer as a stopped launch, never a sanitize/rename.
 
 ## SSH specifics corrected with the consumer
 
@@ -95,6 +122,9 @@ target root and directory under a different local cwd. Consumer commits
 target-relative SSH paths, honest effect-stop reporting) and `d6eece86`
 (concurrent SSH fixture isolation) land this adoption; the full 245/220/241
 consumer feature suites and the 180-test ordinary parallel lib run passed.
+The later 0.9.0 pin refresh (dot-named-session tolerance) re-ran the
+consumer's launcher/completion/tper/config suites green against the updated
+receiving lock.
 
 ## Ordered roots and completion (0.7-era adoption, retained)
 

@@ -523,7 +523,12 @@ guards, numeric stripping, deterministic group representatives and pure stages.
 #### Session search comes first
 
 Matching is case-sensitive. An absent server or one with no sessions is an empty
-inventory. Permission, protocol, decoding, and other lookup errors stop the
+inventory. Existing sessions with non-tmux-safe names (`.`, `:`, control
+characters — for example a dotted `zerofs.md` created outside tta) are
+tolerated: they stay matchable, enterable and completable, because tta targets
+existing sessions by canonical ID, never by name. Only genuine inventory
+corruption (empty names, duplicate IDs or names) stops the read. Permission,
+protocol, decoding, and other lookup errors stop the
 operation; they do not become permission to create a workspace. Session
 ambiguity stops before directory search. An existing-session match needs no
 project root or HOME, though registry/choice validation still happens first.
@@ -545,6 +550,9 @@ configured root slot.
 New sessions use the project basename unless `--session-name` overrides it.
 Empty names and names containing `.`, `:`, or control characters are rejected,
 as are collisions with existing sessions. Names are never silently normalized.
+An independent view (satellite) allocated beside an anchor whose own name is
+not tmux-safe refuses before any mutation with a clear error; renaming that
+session is the user's choice, and entering it directly still works.
 Window names are freer (`.` and `:` allowed) but must be nonempty and
 printable; empty or control-character values are rejected, not silently
 coerced to the session name.
