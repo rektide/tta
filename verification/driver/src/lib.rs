@@ -378,7 +378,7 @@ fn run(config: &Config, fixture: &Fixture, report: &mut Report, terminal: &mut O
     }
     let deadline = Instant::now() + config.timeout;
     let mut last_observation = String::new();
-    let independent = report.scenario == Scenario::Existing && !config.inside;
+    let independent = report.scenario == Scenario::Existing;
     let expected_name = if independent { "_verify-project-1" } else { "verify-project" };
     loop {
         if let Some(exit) = terminal.child.try_wait()? {
