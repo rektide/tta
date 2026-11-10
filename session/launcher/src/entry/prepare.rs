@@ -3,7 +3,7 @@ use super::{
         CreationBasis, DecisionBasis, EntryDecision, EntryPlan, GeneratorProgram, NewSessionSpec, PaneDirectory, ProjectBasis, ViewDirectory, ViewNaming,
     },
     discover,
-    protocol::{BoundTarget, ClientEntry, EntryError, EntryIntent, GeneratorDefaults, ViewPreference},
+    protocol::{BoundTarget, EntryError, EntryIntent, GeneratorDefaults, ViewPreference},
     select::WorkspaceMatch,
 };
 
@@ -15,11 +15,11 @@ pub(super) fn generator(config: &crate::scaffold::Config, choice: &crate::scaffo
     }
 }
 
-pub(super) fn independent(preference: ViewPreference, client: ClientEntry) -> bool {
+pub(super) fn independent(preference: ViewPreference) -> bool {
     match preference {
         ViewPreference::Independent => true,
         ViewPreference::Shared => false,
-        ViewPreference::Auto => client == ClientEntry::AttachTerminal,
+        ViewPreference::Auto => true,
     }
 }
 

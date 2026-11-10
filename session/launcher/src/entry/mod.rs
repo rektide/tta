@@ -642,7 +642,7 @@ impl EntryAttempt {
                 Some(ControlEvent::Prepared)
             }
             SettleView => Some(ControlEvent::ViewPolicy {
-                independent: prepare::independent(data.intent.view, data.target.as_ref().expect("bound context").client),
+                independent: prepare::independent(data.intent.view),
             }),
             PlanOpenView => {
                 data.plan = Some(prepare::open_view(

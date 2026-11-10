@@ -755,7 +755,7 @@ fn shared_and_independent_policy_settles_once_with_explicit_override_and_same_qu
             let mut input = invocation("project");
             input.context.client = client;
             input.intent.view = preference;
-            let independent = preference == ViewPreference::Independent || (preference == ViewPreference::Auto && client == ClientEntry::AttachTerminal);
+            let independent = preference != ViewPreference::Shared;
             let mut attempt = EntryAttempt::start(input).unwrap();
             supply(&mut attempt, vec![orphan()]);
             assert_eq!(matches!(plan(&attempt).decision(), EntryDecision::OpenView { .. }), independent);
@@ -773,6 +773,17 @@ fn shared_and_independent_policy_settles_once_with_explicit_override_and_same_qu
             assert!(exported.shell.contains(operation));
             assert_eq!(exported.shell.contains("new-session"), independent);
             assert_eq!(exported.shell.contains("keep-last"), independent);
+            if independent && client == ClientEntry::SwitchWithinServer {
+                assert!(exported.shell.contains("'new-session' '-d'"));
+                assert!(exported.shell.contains("'switch-client' '-t' '=view-project-1'"));
+                assert!(!exported.shell.contains("attach-session"));
+                let create = exported.shell.find("new-session").unwrap();
+                let switch = exported.shell.find("switch-client").unwrap();
+                let lifecycle = exported.shell.find("set-option").unwrap();
+                assert!(create < switch && switch < lifecycle);
+                assert_eq!(exported.shell.matches("';'").count(), 2, "one tmux queue with three commands");
+                assert!(!exported.shell.contains("'-c'"), "no client targeting added");
+            }
             if !independent {
                 assert!(exported.shell.ends_with("'-t' '$42'"));
             }

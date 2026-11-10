@@ -39,7 +39,7 @@ enum Backend {
 #[command(
     version,
     about,
-    after_help = "Matching is case-sensitive and literal: exact session name, then workspace alias, then shortest substring.\nTies across distinct workspaces are ambiguous. Sessions always take priority.\nOutside tmux, plain entry opens an independent view; --group=false shares window selection.\nExample: tta_plan=$(tta --print-shell project) && eval \"$tta_plan\""
+    after_help = "Matching is case-sensitive and literal: exact session name, then workspace alias, then shortest substring.\nTies across distinct workspaces are ambiguous. Sessions always take priority.\nPlain entry opens an independent view inside and outside tmux; --group=false shares window selection.\nExample: tta_plan=$(tta --print-shell project) && eval \"$tta_plan\""
 )]
 struct Args {
     /// Observe and launch on an SSH target; the target needs no installed tta
@@ -99,7 +99,7 @@ struct Args {
     /// Explicit scaffold registry path (on the target for --ssh)
     #[arg(long)]
     scaffold_config: Option<PathBuf>,
-    /// Independent view (default outside tmux); --group=false shares window selection
+    /// Independent view (default inside and outside tmux); --group=false shares window selection
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     group: Option<bool>,
     /// Satellite name prefix [env: TTA_SATELLITE_PREFIX; default: _]

@@ -63,6 +63,7 @@ pub enum ClientEntry {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ViewPreference {
+    /// Independent view, both inside and outside tmux.
     Auto,
     Independent,
     Shared,

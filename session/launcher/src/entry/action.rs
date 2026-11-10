@@ -493,6 +493,10 @@ pub(super) fn lower(action: &BoundAction) -> Result<Expression, Error> {
             vec![Invocation::new(client(*via))?.args(["-t", &view.id.to_string()])]
         }
         BoundOperation::OpenView { anchor, name, directory, via } => {
+            // The same grouped lowering serves inside and outside entry.
+            // Keep detached creation, client entry and lifecycle setup on one
+            // queue. Inside switch-client uses tmux's current-client rule;
+            // tta does not identify or pin a client.
             let mut create = Invocation::new("new-session")?.args(["-d", "-s", &literal_format(name), "-t", &anchor.id.to_string()]);
             if let Some(directory) = directory {
                 create = create.args(["-c", &literal_format(directory.path().to_str().expect("validated view directory"))]);
