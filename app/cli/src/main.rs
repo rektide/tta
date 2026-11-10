@@ -99,7 +99,7 @@ struct Args {
     /// Explicit scaffold registry path (on the target for --ssh)
     #[arg(long)]
     scaffold_config: Option<PathBuf>,
-    /// Independent view (default inside and outside tmux); --group=false shares window selection
+    /// Independent view (default): reuse an idle primary, otherwise create a satellite; --group=false shares window selection
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     group: Option<bool>,
     /// Satellite name prefix [env: TTA_SATELLITE_PREFIX; default: _]

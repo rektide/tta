@@ -596,6 +596,7 @@ mod tests {
                 id: "$42".parse().unwrap(),
                 name: "view-project-42".into(),
                 group: Some("project".into()),
+                attached: 0,
             }]))),
         );
         supply(
@@ -741,11 +742,13 @@ mod tests {
                     id: "$7".parse().unwrap(),
                     name: "zerofs.md".into(),
                     group: None,
+                    attached: 0,
                 },
                 crate::Session {
                     id: "$8".parse().unwrap(),
                     name: "plain".into(),
                     group: None,
+                    attached: 0,
                 },
             ]))),
         );
@@ -769,6 +772,7 @@ mod tests {
                 id: "$9".parse().unwrap(),
                 name: "be\nll".into(),
                 group: None,
+                attached: 0,
             }]))),
         );
         supply(&mut second, Ok(inventory("/root", "/root", &[])));

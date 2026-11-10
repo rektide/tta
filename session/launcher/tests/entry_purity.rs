@@ -48,6 +48,7 @@ fn pure_journeys() {
         id: "$42".parse().unwrap(),
         name: "work".into(),
         group: None,
+        attached: 1,
     }]);
     complete(&mut attempt, Observation::Sessions(sessions.clone()));
     assert!(matches!(attempt.waiting(), Waiting::Planned(_)));

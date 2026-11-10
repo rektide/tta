@@ -52,8 +52,8 @@ pub fn drive(attempt: &mut EntryAttempt, observer: &mut crate::observe::ssh::Ssh
     }
     crate::observe::drive_reads(attempt, observer).context("entry read driver")?;
     let snapshot = attempt.snapshot();
-    if let Some(plan) = snapshot.plan.filter(|_| snapshot.bound.is_some()) {
-        super::trace_plan(&plan, print, terminal_handoff);
+    if let (Some(plan), Some(bound)) = (&snapshot.plan, &snapshot.bound) {
+        super::trace_plan(plan, bound, print, terminal_handoff);
     }
     loop {
         let effect = match attempt.waiting() {

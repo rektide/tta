@@ -24,6 +24,7 @@ pub fn sessions(names: &[&str]) -> Vec<Session> {
             id: format!("${n}").parse().unwrap(),
             name: (*name).into(),
             group: None,
+            attached: 1,
         })
         .collect()
 }

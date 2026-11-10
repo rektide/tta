@@ -378,8 +378,10 @@ fn run(config: &Config, fixture: &Fixture, report: &mut Report, terminal: &mut O
     }
     let deadline = Instant::now() + config.timeout;
     let mut last_observation = String::new();
-    let independent = report.scenario == Scenario::Existing;
-    let expected_name = if independent { "_verify-project-1" } else { "verify-project" };
+    // The seeded existing primary is detached: independent entry reuses it
+    // rather than allocating a satellite. Occupied-primary independence is
+    // exercised by the separate multi-terminal views/switching suites.
+    let expected_name = "verify-project";
     loop {
         if let Some(exit) = terminal.child.try_wait()? {
             terminal.exit = Some(exit.exit_code());
@@ -400,10 +402,10 @@ fn run(config: &Config, fixture: &Fixture, report: &mut Report, terminal: &mut O
                     );
                 }
                 if let Some(initial) = &report.initial {
-                    ensure!((state.session_id != initial.session_id) == independent, "wrong entry independence policy");
+                    ensure!(state.session_id == initial.session_id, "idle primary was not reused");
                     ensure!(
                         state.pane_id == initial.pane_id && state.pane_pid == initial.pane_pid,
-                        "satellite replaced the seeded work"
+                        "entry replaced the seeded work"
                     );
                 }
                 if let Some(origin) = &report.origin_before {
@@ -471,12 +473,10 @@ fn run(config: &Config, fixture: &Fixture, report: &mut Report, terminal: &mut O
     );
     ensure!(detached.cwd == fixture.project, "detach changed cwd");
     report.detached = Some(detached);
-    if independent {
-        ensure!(
-            fixture.state_for("_verify-project-1").is_err(),
-            "disposable view survived detach alongside base"
-        );
-    }
+    ensure!(
+        fixture.state_for("_verify-project-1").is_err(),
+        "idle-primary entry unexpectedly created a satellite"
+    );
     record(
         report,
         "process exited cleanly; workspace pane survived and disposable view followed lifecycle policy",

@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use tta_command::Handoff;
 use tta_launcher::entry::{
     EntryAttempt,
-    action::EntryDecision,
+    action::{BoundAction, BoundOperation, EntryDecision},
     protocol::{
         AttemptSnapshot, BoundTarget, ClientEntry, Delivery, EffectCompletion, EffectFailure, EffectReceipt, EffectRequest, Event, MutationKnowledge, Waiting,
     },
@@ -57,9 +57,10 @@ pub fn drive(
 pub fn run(attempt: &mut EntryAttempt, observer: &mut dyn Observer, executor: &mut dyn Executor, handoff: Handoff) -> Result<AttemptSnapshot> {
     drive_reads(attempt, observer).context("entry read driver")?;
     let snapshot = attempt.snapshot();
-    if let Some(plan) = snapshot.plan.filter(|_| snapshot.bound.is_some()) {
+    if let (Some(plan), Some(bound)) = (&snapshot.plan, &snapshot.bound) {
         trace_plan(
-            &plan,
+            plan,
+            bound,
             matches!(snapshot.outcome, Some(tta_launcher::entry::protocol::AttemptOutcome::Exported(_))),
             handoff,
         );
@@ -83,33 +84,33 @@ pub fn run(attempt: &mut EntryAttempt, observer: &mut dyn Observer, executor: &m
     Ok(attempt.snapshot())
 }
 
-/// The production diagnostic contract, derived from the semantic decision —
+/// The production diagnostic contract, derived from the bound operation —
 /// never a second classification matrix in a frontend.
-pub fn operation_label(decision: &EntryDecision, via: ClientEntry) -> &'static str {
+pub fn operation_label(operation: &BoundOperation, via: ClientEntry) -> &'static str {
     let inside = via == ClientEntry::SwitchWithinServer;
-    match decision {
-        EntryDecision::EnterView { .. } => {
+    match operation {
+        BoundOperation::EnterView { .. } => {
             if inside {
                 "switch-client"
             } else {
                 "attach-session"
             }
         }
-        EntryDecision::OpenView { .. } => {
+        BoundOperation::OpenView { .. } => {
             if inside {
                 "new-grouped-session-detached+switch-client"
             } else {
                 "new-grouped-session-detached+attach"
             }
         }
-        EntryDecision::StartProject { .. } => {
+        BoundOperation::StartProject { .. } => {
             if inside {
                 "new-session-detached+switch-client"
             } else {
                 "new-session+attach"
             }
         }
-        EntryDecision::ScaffoldAndStart { .. } => {
+        BoundOperation::ScaffoldAndStart { .. } => {
             if inside {
                 "scaffold+new-session-detached+switch-client"
             } else {
@@ -119,7 +120,7 @@ pub fn operation_label(decision: &EntryDecision, via: ClientEntry) -> &'static s
     }
 }
 
-pub(crate) fn trace_plan(plan: &tta_launcher::entry::action::EntryPlan, exported: bool, handoff: Handoff) {
+pub(crate) fn trace_plan(plan: &tta_launcher::entry::action::EntryPlan, bound: &BoundAction, exported: bool, handoff: Handoff) {
     let (decision, session_name) = match plan.decision() {
         EntryDecision::EnterView { view, .. } => ("existing", view.fingerprint.name.clone()),
         EntryDecision::OpenView { work, .. } => ("existing", work.anchor.name.clone()),
@@ -127,10 +128,10 @@ pub(crate) fn trace_plan(plan: &tta_launcher::entry::action::EntryPlan, exported
         EntryDecision::ScaffoldAndStart { session, .. } => ("create", session.name.clone()),
     };
     tracing::info!(event = "resolution", decision, session_name = %session_name);
-    tracing::info!(event = "plan", operation = operation_label(plan.decision(), plan.target().client()), client = ?plan.target().client());
+    tracing::info!(event = "plan", operation = operation_label(bound.operation(), plan.target().client()), client = ?plan.target().client());
     tracing::info!(
         event = if exported { "emission" } else { "handoff" },
-        operation = operation_label(plan.decision(), plan.target().client()),
+        operation = operation_label(bound.operation(), plan.target().client()),
         handoff = ?handoff
     );
 }

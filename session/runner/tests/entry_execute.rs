@@ -50,6 +50,7 @@ mod crate_session {
             id: format!("${id}").parse().unwrap(),
             name: name.into(),
             group: group.map(str::to_owned),
+            attached: 1,
         }
     }
 }

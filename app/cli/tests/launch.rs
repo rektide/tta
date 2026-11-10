@@ -318,6 +318,59 @@ fn grouped_launch_retains_one_cli_queue_even_with_destroy_unattached_on() {
     assert!(!String::from_utf8_lossy(&output.stderr).contains("launch.native"));
 }
 
+fn reuse_primary(backend: &str) {
+    for shell in [false, true] {
+        let mut fixture = Fixture::new();
+        fixture.attach();
+        fixture.run(&["new-session", "-d", "-s", "project", "sleep", "120"]);
+        let original_pane = fixture.run(&["display-message", "-p", "-t", "=project:", "#{pane_id} #{pane_pid}"]);
+        let client = fixture.clients().split_whitespace().next().unwrap().to_owned();
+        // First resume uses the free primary. Entering again while it is
+        // occupied creates a satellite; the next resume can reclaim the now
+        // free primary without renaming or recreating anything.
+        for expected in ["project", "_project-1", "project"] {
+            let mut command = fixture.tta();
+            command.args(["--backend", backend]);
+            let output = if shell {
+                let source = text(command.args(["--print-shell", "project"]).output().unwrap());
+                assert_eq!(source.contains("new-session"), expected == "_project-1", "{source}");
+                Command::new("/bin/sh")
+                    .args(["-c", &source])
+                    .env("TMUX", format!("{},0,0", fixture.socket.display()))
+                    .env("TMUX_PANE", fixture.run(&["display-message", "-p", "-t", "=origin:", "#{pane_id}"]))
+                    .env("TTA_TEST_RECORDS", fixture.temp.path().join("records"))
+                    .output()
+                    .unwrap()
+            } else {
+                command.arg("project").output().unwrap()
+            };
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(fixture.clients(), format!("{client} {expected}"));
+            assert_eq!(
+                fixture.run(&["display-message", "-p", "-t", "=project:", "#{pane_id} #{pane_pid}"]),
+                original_pane
+            );
+        }
+        // Moving away removed the satellite through its existing keep-last
+        // lifecycle. There was no _project-2 and no mutation of the primary.
+        assert_eq!(fixture.run(&["list-sessions", "-F", "#{session_name}"]), "origin\nproject");
+        let queues = fixture.records();
+        assert_eq!(queues.iter().filter(|args| args.iter().any(|arg| arg == b"new-session")).count(), 1);
+    }
+}
+
+#[cfg(all(feature = "native", target_os = "linux", target_endian = "little"))]
+#[test]
+fn native_entry_reuses_idle_primary_and_allocates_only_while_occupied() {
+    reuse_primary("native");
+}
+
+#[cfg(feature = "cli")]
+#[test]
+fn cli_entry_reuses_idle_primary_and_allocates_only_while_occupied() {
+    reuse_primary("cli");
+}
+
 #[cfg(all(feature = "native", target_os = "linux", target_endian = "little"))]
 #[test]
 fn failed_native_create_never_hands_off_and_failed_handoff_leaves_creation() {

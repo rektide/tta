@@ -52,6 +52,7 @@ fn session() -> Session {
         id: "$7".parse().unwrap(),
         name: NAME.into(),
         group: None,
+        attached: 1,
     }
 }
 

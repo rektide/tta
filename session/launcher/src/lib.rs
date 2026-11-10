@@ -24,6 +24,9 @@ pub struct Session {
     /// Actual server-local tmux group identity; `None` means ungrouped. Never
     /// infer membership from a satellite-shaped name.
     pub group: Option<String>,
+    /// Number of clients attached to this session, not the entire group.
+    /// Occupancy is a fresh allocation fact, not part of session identity.
+    pub attached: u32,
 }
 
 impl From<tmax::query::Session> for Session {
@@ -32,6 +35,7 @@ impl From<tmax::query::Session> for Session {
             id: session.session_id,
             name: session.name,
             group: session.grouped.then_some(session.group),
+            attached: session.attached,
         }
     }
 }

@@ -66,16 +66,22 @@ pub(crate) fn select(sessions: &[Session], needle: &str, prefix: &str) -> Result
     }
 }
 
-/// Choose the smallest free name globally. A real group's non-satellite member
-/// supplies the base when available; orphan satellites supply their alias. Do
-/// not recursively decorate a satellite selected by name or by substring.
-pub fn satellite_name(selected: &Session, existing: &[Session], prefix: &str) -> String {
-    let base = existing
+/// The same deterministic primary used as the satellite naming base. Actual
+/// group membership (or the selected singleton) is required; decoration alone
+/// never makes an unrelated session eligible for reuse.
+pub(crate) fn primary<'a>(selected: &Session, existing: &'a [Session], prefix: &str) -> Option<&'a Session> {
+    existing
         .iter()
         .filter(|s| s.id == selected.id || (selected.group.is_some() && s.group == selected.group))
         .filter(|s| satellite_alias(&s.name, prefix) == s.name)
         .min_by_key(|s| (s.name.chars().count(), &s.name))
-        .map_or_else(|| satellite_alias(&selected.name, prefix), |s| s.name.as_str());
+}
+
+/// Choose the smallest free name globally. A real group's non-satellite member
+/// supplies the base when available; orphan satellites supply their alias. Do
+/// not recursively decorate a satellite selected by name or by substring.
+pub fn satellite_name(selected: &Session, existing: &[Session], prefix: &str) -> String {
+    let base = primary(selected, existing, prefix).map_or_else(|| satellite_alias(&selected.name, prefix), |s| s.name.as_str());
     let stem = format!("{prefix}{base}-");
     let mut counter = 1_u64;
     loop {
@@ -96,6 +102,7 @@ mod tests {
             id: format!("${id}").parse().unwrap(),
             name: name.into(),
             group: group.map(str::to_owned),
+            attached: 0,
         }
     }
 

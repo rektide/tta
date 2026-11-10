@@ -139,6 +139,8 @@ pub enum EntryDecision {
         view: ViewRef,
         via: ClientEntry,
     },
+    /// Independent entry within the chosen workspace. Binding reuses its idle
+    /// primary, otherwise allocates a new satellite from the fresh inventory.
     OpenView {
         work: WorkspaceRef,
         naming: ViewNaming,

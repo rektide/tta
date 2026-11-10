@@ -35,6 +35,7 @@ pub fn seed() -> Observation {
         id: "$7".parse().unwrap(),
         name: "seed".into(),
         group: None,
+        attached: 1,
     }]))
 }
 pub fn project(attempt: &mut EntryAttempt) {

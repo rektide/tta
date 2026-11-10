@@ -204,11 +204,11 @@ fn existing_grouped_plan_ignores_startup_and_preserves_session_first_matching() 
     assert_eq!(String::from_utf8(inventory.stdout).unwrap(), "seed\n");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let source = String::from_utf8(output.stdout).unwrap();
-    assert!(source.contains("'new-session' '-d' '-s' '_seed-1' '-t' '$0'"), "{source}");
-    assert!(source.contains(&format!("'-c' '{}'", temp.path().join("initial").display())), "{source}");
-    assert!(source.contains("';' 'attach-session' '-t' '=_seed-1'"), "{source}");
+    // Independent entry can reuse the unused primary, even with --group. The
+    // directory and startup operands apply only if a session is created.
+    assert!(source.contains("'attach-session' '-t' '$0'"), "{source}");
     assert!(
-        source.contains("';' 'set-option' '-t' '=_seed-1:' 'destroy-unattached' 'keep-last'"),
+        !source.contains("new-session") && !source.contains("set-option") && !source.contains("'-c'"),
         "{source}"
     );
     assert!(!source.contains("must-not-run"));

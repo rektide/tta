@@ -43,6 +43,7 @@ fn session(id: u32, name: &str, group: Option<&str>) -> crate::Session {
         id: format!("${id}").parse().unwrap(),
         name: name.into(),
         group: group.map(str::to_owned),
+        attached: 1,
     }
 }
 
@@ -746,6 +747,73 @@ fn allocation_uses_fresh_global_complete_names_and_nonrecursive_group_base() {
         let action = &export(&mut attempt, fresh).action;
         assert!(matches!(action.operation(), BoundOperation::OpenView { name, .. } if name == expected));
     }
+}
+
+#[test]
+fn independent_entry_reuses_idle_primary_from_fresh_binding_occupancy() {
+    for client in [ClientEntry::AttachTerminal, ClientEntry::SwitchWithinServer] {
+        for preference in [ViewPreference::Auto, ViewPreference::Independent] {
+            for (selected_attached, bound_attached) in [(0, 0), (1, 0), (0, 1), (1, 2)] {
+                let mut input = invocation("project");
+                input.context.client = client;
+                input.intent.view = preference;
+                input.intent.view_directory = Some("/not/applied/to/reused/session".into());
+                let mut primary = session(7, "project", None);
+                primary.attached = selected_attached;
+                let mut attempt = EntryAttempt::start(input).unwrap();
+                supply(&mut attempt, vec![primary.clone()]);
+                // Selection fixes the workspace and independence intent. Binding
+                // decides how to provide it, without freezing occupancy as identity.
+                assert!(matches!(plan(&attempt).decision(), EntryDecision::OpenView { .. }));
+                primary.attached = bound_attached;
+                let exported = export(&mut attempt, vec![primary]);
+                if bound_attached == 0 {
+                    assert!(matches!(exported.action.operation(), BoundOperation::EnterView { view, .. } if view.id.to_string() == "$7"));
+                    let command = if client == ClientEntry::AttachTerminal {
+                        "attach-session"
+                    } else {
+                        "switch-client"
+                    };
+                    assert_eq!(exported.shell, format!("'tmux' '-S' '/no/socket/read/by/core' '{command}' '-t' '$7'"));
+                } else {
+                    assert!(matches!(exported.action.operation(), BoundOperation::OpenView { name, .. } if name == "view-project-1"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn idle_primary_reuse_stays_within_the_chosen_actual_group() {
+    let selected = orphan();
+    let mut primary = session(7, "project", Some("project"));
+    primary.attached = 0;
+    // Literal satellite and alias selectors both designate the same workspace.
+    for selector in ["project", "view-project-42"] {
+        let mut attempt = EntryAttempt::start(invocation(selector)).unwrap();
+        supply(&mut attempt, vec![selected.clone()]);
+        // A primary appearing by binding time is eligible within the same
+        // group, even though the selected satellite still has a client.
+        let exported = export(&mut attempt, vec![selected.clone(), primary.clone()]);
+        assert!(matches!(exported.action.operation(), BoundOperation::EnterView { view, .. } if view.id == primary.id));
+    }
+    for unrelated_group in [None, Some("unrelated")] {
+        let mut attempt = EntryAttempt::start(invocation("view-project-42")).unwrap();
+        supply(&mut attempt, vec![selected.clone()]);
+        primary.group = unrelated_group.map(str::to_owned);
+        let exported = export(&mut attempt, vec![selected.clone(), primary.clone()]);
+        assert!(matches!(exported.action.operation(), BoundOperation::OpenView { anchor, .. } if anchor.id == selected.id));
+    }
+    // No primary: an idle orphan remains an orphan; don't rename it or reuse
+    // arbitrary satellites as if they were the primary.
+    let mut attempt = EntryAttempt::start(invocation("project")).unwrap();
+    let mut idle_orphan = selected;
+    idle_orphan.attached = 0;
+    supply(&mut attempt, vec![idle_orphan.clone()]);
+    assert!(matches!(
+        export(&mut attempt, vec![idle_orphan]).action.operation(),
+        BoundOperation::OpenView { .. }
+    ));
 }
 
 #[test]

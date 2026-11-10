@@ -132,6 +132,48 @@ fn kept_alive_server_without_sessions_has_an_empty_inventory() {
 }
 
 #[test]
+fn observers_preserve_per_session_client_counts_not_group_occupancy() {
+    let mut server = Server::cold();
+    server.start();
+    server.run(&["new-session", "-d", "-s", "_seed-1", "-t", "=seed"]);
+    for inventory in server.inventories() {
+        assert!(inventory.iter().all(|s| s.attached == 0), "{inventory:?}");
+    }
+    let mut clients = Vec::new();
+    for count in 1..=2 {
+        clients.push(
+            server
+                .command()
+                .args(["-C", "attach-session", "-t", "=_seed-1"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while String::from_utf8(server.run(&["display-message", "-p", "-t", "=_seed-1:", "#{session_attached}"]).stdout)
+            .unwrap()
+            .trim()
+            != count.to_string()
+        {
+            assert!(std::time::Instant::now() < deadline, "client did not attach");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        for inventory in server.inventories() {
+            assert_eq!(inventory.iter().find(|s| s.name == "seed").unwrap().attached, 0);
+            assert_eq!(inventory.iter().find(|s| s.name == "_seed-1").unwrap().attached, count);
+        }
+    }
+    server.run(&["detach-client", "-s", "=_seed-1"]);
+    for mut client in clients {
+        assert!(client.wait().unwrap().success());
+    }
+    for inventory in server.inventories() {
+        assert!(inventory.iter().all(|s| s.attached == 0), "{inventory:?}");
+    }
+}
+
+#[test]
 fn planned_creation_preserves_literal_directory_and_name_and_refuses_races() {
     let mut server = Server::cold();
     server.start();
@@ -205,15 +247,38 @@ fn dot_named_sessions_stay_observed_enterable_and_creation_proceeds() {
         assert!(inventory.iter().any(|session| session.name == "zerofs.md"), "{inventory:?}");
     }
     // Satellite allocation from the dot-named anchor refuses at binding,
-    // before any effect; nothing is sanitized, renamed or created.
-    let mut i = common::entry::input(server.directory.path(), "zerofs.md");
-    i.context.socket = tta_launcher::socket::Resolved::path(&server.socket);
-    i.context.client = ClientEntry::AttachTerminal;
-    i.intent.roots = vec![server.directory.path().into()];
-    let mut attempt = common::entry::prepare(i, server.inventories()[0].clone());
+    // before any effect when occupied; an unused dotted primary is directly
+    // enterable and does not need a derived (invalid) new satellite name.
+    let input = || {
+        let mut i = common::entry::input(server.directory.path(), "zerofs.md");
+        i.context.socket = tta_launcher::socket::Resolved::path(&server.socket);
+        i.context.client = ClientEntry::AttachTerminal;
+        i.intent.roots = vec![server.directory.path().into()];
+        i
+    };
+    let idle_plan = common::entry::export(
+        common::entry::prepare(input(), server.inventories()[0].clone()),
+        server.inventories()[0].clone(),
+    );
+    assert!(idle_plan.shell(Handoff::Run).unwrap().contains(&format!("'attach-session' '-t' '{dot}'")));
+    let mut client = server
+        .command()
+        .args(["-C", "attach-session", "-t", &dot])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while server.inventories()[0].iter().find(|s| s.name == "zerofs.md").unwrap().attached == 0 {
+        assert!(std::time::Instant::now() < deadline, "client did not attach");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let mut attempt = common::entry::prepare(input(), server.inventories()[0].clone());
     use tta_launcher::entry::protocol::{AttemptOutcome, Delivery, Event, Waiting};
     attempt.advance(Event::Deliver(Delivery::Export)).unwrap();
     common::entry::read(&mut attempt, server.inventories()[0].clone());
+    server.run(&["detach-client", "-s", &dot]);
+    assert!(client.wait().unwrap().success());
     let Waiting::Finished(AttemptOutcome::Stopped { cause, .. }) = attempt.waiting() else {
         panic!("{:?}", attempt.snapshot())
     };

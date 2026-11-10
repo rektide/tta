@@ -1,4 +1,4 @@
-//! Bind the chosen operation, never rerank, fall back or replace its anchor.
+//! Bind entry within the chosen workspace, never rerank or replace its anchor.
 use std::path::PathBuf;
 
 use super::{
@@ -159,22 +159,33 @@ pub(super) fn operation(
         },
         EntryDecision::OpenView { work, naming, via } => {
             let anchor = sessions.inventory.sessions().iter().find(|s| s.id == work.anchor.id).expect("checked anchor");
-            let name = crate::satellite_name(anchor, sessions.inventory.sessions(), &naming.prefix);
-            if let Err(source) = crate::validation::validate_name(&name) {
-                // Refuse before any effect: tmux would reject the derived name
-                // mid-queue, after the anchor's windows may already be shared.
-                return Err(EntryError::UnsafeSatelliteName {
+            // Independent window selection needs another session only when the
+            // primary already has a client. Settle this from binding evidence,
+            // not the earlier selection snapshot. Keep occupancy out of the
+            // identity fingerprint: clients coming/going do not replace work.
+            if let Some(primary) = crate::workspace::primary(anchor, sessions.inventory.sessions(), &naming.prefix).filter(|primary| primary.attached == 0) {
+                BoundOperation::EnterView {
+                    view: ViewFingerprint::from(primary),
+                    via: *via,
+                }
+            } else {
+                let name = crate::satellite_name(anchor, sessions.inventory.sessions(), &naming.prefix);
+                if let Err(source) = crate::validation::validate_name(&name) {
+                    // Refuse before any effect: tmux would reject the derived name
+                    // mid-queue, after the anchor's windows may already be shared.
+                    return Err(EntryError::UnsafeSatelliteName {
+                        name,
+                        anchor_id: anchor.id,
+                        anchor_name: anchor.name.clone(),
+                        source,
+                    });
+                }
+                BoundOperation::OpenView {
+                    anchor: work.anchor.clone(),
                     name,
-                    anchor_id: anchor.id,
-                    anchor_name: anchor.name.clone(),
-                    source,
-                });
-            }
-            BoundOperation::OpenView {
-                anchor: work.anchor.clone(),
-                name,
-                directory: naming.directory.clone(),
-                via: *via,
+                    directory: naming.directory.clone(),
+                    via: *via,
+                }
             }
         }
         EntryDecision::StartProject { session, via, .. } => BoundOperation::StartProject {

@@ -75,6 +75,9 @@ impl Server {
             id: self.field("=seed", "#{session_id}").parse().unwrap(),
             name: "seed".into(),
             group: (!group.is_empty()).then_some(group),
+            // These tests exercise satellite lowering with a supplied occupied
+            // primary; observer-driven reuse has separate live coverage.
+            attached: 1,
         }];
         if startup.iter().any(|arg| arg.to_str().is_none()) {
             common::entry::terminal(common::entry::prepare(i, sessions.clone()), sessions)
