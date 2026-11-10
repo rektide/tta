@@ -6,8 +6,10 @@ resource: /doc/entry/README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#high
 date: 2026-11-06
-updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-10}
+updated: {by: "model:openai/gpt-6.1-sol#high", at: 2026-11-10}
 sources:
+  - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
+    title: Settle inside Auto as independent through the existing bind/lower path and verify the shipped queue with real terminals
   - resource: opencode://ses_e39133304ffeYEaV6FnA6G2yXN
     title: Tolerate observed non-tmux-safe session names in inventories while keeping creation validation strict; close the reported CLI-vs-lib divergence
   - resource: opencode://ses_e4e2be9c6ffe1NOXcKTwKGp6fj
@@ -314,7 +316,7 @@ choosing a winner.
 
 ## Independent view allocation and lifecycle
 
-The first outside project entry creates an ordinary session named after the
+The first project entry creates an ordinary session named after the
 project (or an explicit `--session-name`). Every subsequent independent entry
 creates a distinct session sharing the selected session's actual group
 windows/panes. Changing one session's current window does not change another's.
@@ -334,18 +336,37 @@ produces `_` + an already decorated satellite + another suffix. No lock is
 implied; concurrent entrants can collide and tmux failure stops the queue with
 no blind retry or alternate-match fallback.
 
-Create → attach/switch → `destroy-unattached=keep-last` stays **one CLI tmux
+Detached create → attach/switch → `destroy-unattached=keep-last` stays **one CLI tmux
 queue** in every delivery shape and in shell/SSH output. This avoids detached
 satellite destruction between separate actions. Detaching removes a satellite
 when another group session remains; the final session preserves the work.
 Failures after creation can leave residue; no automatic cleanup is introduced.
 
 `--group=false` (and consumer `ViewPreference::Shared`) deliberately joins the
-selected session's window selection instead. Omitted grouping resolves to
-independent for outside attach and shared for inside switch, consistently
-across the CLI, the attempt and lowering. Explicit caller policy is never
-replaced. Startup argv, window naming and initial directories are new-work-only
-inputs: existing-work decisions have no startup fields to leak into.
+selected session's window selection instead. Omitted grouping (`Auto`) resolves
+to **independent inside and outside**, consistently across CLI and embedded
+attempts. Explicit caller policy is never replaced. The chart's existing
+`view_policy` state emits the settled policy, then its ordered `independent`
+guard routes to `open_view`; explicit Shared takes `enter_view`. No client
+observation, identification, guard or refusal states are added.
+
+```mermaid
+flowchart LR
+    view_policy["view_policy / settle_view"] -->|"Auto or Independent, inside or outside"| open_view["open_view / plan_open_view<br/>EntryDecision::OpenView"]
+    view_policy -->|"explicit Shared"| enter_view["enter_view / plan_enter_view<br/>EntryDecision::EnterView"]
+    open_view --> binding["bind_action<br/>fresh anchor check and satellite allocation"]
+    binding --> queue["one TerminalBlock<br/>new-session -d → attach/switch → keep-last"]
+```
+
+`bind::operation` still validates the chosen anchor and allocates its name from
+fresh sessions. `bind::shape` retains `TerminalBlock` for OpenView on both
+backends. Inside lowering is `new-session -d -t ANCHOR_ID -s SATELLITE`, then
+`switch-client -t =SATELLITE`, then targeted `set-option destroy-unattached
+keep-last`, all in that one tmux queue. Outside and SSH retain their existing
+attach instead of switch. This is the already-shipped inside `--group` lowering,
+not a new execution path. Startup argv and window naming are new-work-only;
+an independent view may set its session starting directory, never replace the
+shared panes' cwd or processes.
 
 ## The read-only catalog
 
@@ -372,13 +393,20 @@ architecture; the orchestration moved into the chart's `select` compound
 ## Explicit boundary: inside-client origin
 
 Outside terminals, including new SSH terminals, each own their real attached
-tmux client. Inside entry retains the existing same-server switching boundary.
-Two clients displaying the same shared pane have identical shell, environment
-and pane tty; tmux's activity heuristic can choose the other client. This work
-does **not** establish input-origin identity, guarded native switching, repeated
-inside-entry view reuse, or an authoritative client-token contract. Those remain
-separate work; independent outside-window selection must not be described as
-fixing that ambiguity.
+tmux client. Inside entry uses **tmux's current-client rule for `switch-client`**
+within the same server; tta does not identify or pin the client. Two clients
+displaying the same shared pane have identical shell, environment and pane tty.
+In the delayed-invocation corner, activity from the other terminal can make tmux
+move that terminal instead. No identification, guard, refusal or compensation
+is added; independent views do not establish historical input origin or reuse
+an existing satellite.
+
+Attached `new-session` without `-d` is deliberately not the implementation:
+from a pane-shell subprocess it fails tmux's nesting guard, unlike the same
+text in an already-attached client's command-prompt queue. The
+[attached-command diagnostic](/verification/trials/attached-new-session/README.md)
+preserves that discovery; the [positive inside-entry toolkit](/verification/switching/README.md)
+proves the selected detached-create/switch queue separately.
 
 ## Verification obligations
 
@@ -399,6 +427,9 @@ either client leaves the other selection unchanged. The maintained suites:
 - [Two-real-terminal verification](/verification/views/README.md); the
   [historical two-terminal trial](/verification/trials/independent-views/README.md)
   preserves the inside-switch defect evidence this contract must not erase.
+- [Inside plain-entry verification](/verification/switching/README.md) — native
+  and CLI, direct and evaluated shell, two distinct inside panes, independent
+  selection in both directions, explicit shared switching and keep-last lifecycle.
 
 Unit tests distinguish aliases from actual group identity, preserve shortest
 matching and ambiguity, reject changed fresh facts without authorizing

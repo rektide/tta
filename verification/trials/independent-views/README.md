@@ -7,6 +7,8 @@ status: defect-reproduced
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-23
 sources:
+  - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
+    title: Preserve historical input-origin evidence while connecting the final operator-selected tmux current-client contract and positive inside suite
   - resource: opencode://ses_e4e2b4bcbffePwraSmunm9Lmav
     title: Preserve the historical defect trial and point to positive acceptance for the implemented independent outside default
   - resource: opencode://ses_e9a6011b0ffeBJ4GW5UhFqoHb5
@@ -17,8 +19,8 @@ sources:
     title: Human clarifies independent window selection as the primary goal and asks for robust native invoking-client targeting
   - resource: /app/cli/src/main.rs
     title: Current CLI group flag, backend selection and terminal handoff
-  - resource: /session/launcher/src/plan.rs
-    title: Current explicit grouped satellite queue and implicit switch-client targeting
+  - resource: /session/launcher/src/entry/action.rs
+    title: Current successor to the trial's former session/launcher/src/plan.rs grouped queue and implicit switch-client targeting
 ---
 
 # A reproduction, not an acceptance of the defect
@@ -28,9 +30,12 @@ Decision checkpoint: [independent views and client origin](/design/launcher/laun
 
 The independent outside default is now implemented. Current positive acceptance
 lives in the [two-terminal verification toolkit](/verification/views/README.md)
-and follows the [input-state contract](/doc/entry/README.md). The October 27
-[implementation brief](/design/launcher/launch-backends2.gpt6a.md) separately
-commissions guarded inside switching; that guard remains unimplemented here.
+and follows the [input-state contract](/doc/entry/README.md). Plain inside entry
+is now independent too, with [separate positive acceptance](/verification/switching/README.md).
+The final November 10 decision retains tmux's current-client rule, with no
+identification, guard, refusal or compensation for the same-pane/delayed corner.
+That supersedes the October 27 [guarded-switch brief](/design/launcher/launch-backends2.gpt6a.md),
+not the observations preserved below.
 This trial remains historical defect evidence, not acceptance of wrong-client
 switching or a claim that outside independence fixes inside origin inference.
 

@@ -6,8 +6,10 @@ resource: /README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-19
-updated: { at: 2026-11-10, by: "model:openai/gpt-6-astra" }
+updated: { at: 2026-11-10, by: "model:openai/gpt-6.1-sol#high" }
 sources:
+  - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
+    title: Default plain inside entry to the shipped grouped switch queue and verify two real terminals, explicit shared policy, outside and SSH regressions
   - resource: opencode://ses_e4e2be9c6ffe1NOXcKTwKGp6fj
     title: Make the delivered backbone and session-resolution diagrams prominent and connected to executable detail
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
@@ -164,7 +166,7 @@ board; closed tickets remain the delivery history behind each row.
 | Surface | Available now | Edge |
 | --- | --- | --- |
 | **Find and return to work** | Session-first [matching](#matching-and-failure-behavior) — literal name, workspace alias, shortest substring; rootless session hits; [multiple ordered project roots](#environment-configuration) with `@N/name` selectors and identity-aware [Zsh completion](#zim--zsh-completion) | — |
-| **Open another view; switch work** | Outside entry gives [independent window selection](#how-we-use-tmux) over shared processes; explicit shared selection; orphan aliases, custom prefix and last-view survival | Guarded inside switching (`tta-launch-backends-switching`) and input-origin research (`tta-launch-backends-input-origin`) are separate open work |
+| **Open another view; switch work** | Plain inside and outside entry give [independent window selection](#how-we-use-tmux) over shared processes; explicit shared selection; orphan aliases, custom prefix and last-view survival | Inside switching follows tmux's current-client rule, not authoritative [input-origin identity](#action-matrix) |
 | **Create and start a project** | Configured [scaffold-on-miss](#scaffolding-missing-projects) with named adapters and native generator options; literal startup argv/cwd; [initial window naming](#grouped-satellites-startup-argv-and-initial-directory) | Delivered; a future generator need is a new bounded ticket |
 | **Enter work on another host** | [SSH target-local observation](#ssh-targets) and real terminal handoff — the target needs tmux, not installed tta | Remote-carrier and socket-tunnel siblings are optional directions pending a consumer-grounded relevance decision, not requirements of shipped SSH |
 | **Embed the same entry policy** | [Reusable Rust pieces](#reusable-pieces) — the owned entry attempt from context binding through effects, driven by the CLI, SSH and term-preserver's embedded call sites with explicit caller grouping | [0.8.0 cutover receipt](design/entry/cutover1.gpt61sol.md): superseded runtime removed; real local/SSH consumer retries verified; maintained architecture in [doc/entry](doc/entry/README.md) |
@@ -192,15 +194,15 @@ a current-window selection. Each **window** contains panes and their running
 processes. A **session group** lets several sessions share the same windows
 while retaining their own current-window selection.
 
-That distinction gives two outside-entry modes:
+That distinction gives two entry modes:
 
-- **`tta myproject`**, outside tmux, creates a satellite session in the same group.
+- **`tta myproject`**, inside or outside tmux, creates a satellite session in the same group.
   Each session can select a different window, with the same underlying work
   available in both.
 - **`tta --group=false myproject`** joins the selected session directly. Clients
   attached to that same session follow its current-window selection together.
-- Inside tmux, omitted grouping retains ordinary client switching. Explicit
-  `--group` requests a satellite there too; it does not resolve client identity.
+- Inside tmux, tta switches a current client to the satellite; outside it attaches
+  a terminal. Explicit `--group` selects the same independent policy as the default.
 
 ```mermaid
 flowchart LR
@@ -219,7 +221,7 @@ of the terminal state.
 
 ### Grouped satellites, startup argv and initial directory
 
-On an existing outside match, tta chooses the smallest unused satellite suffix:
+On an existing match, tta chooses the smallest unused satellite suffix:
 `_myproject-1`, `_myproject-2`, and so on. It creates that satellite detached,
 attaches or switches to its exact name, then sets its session option
 `destroy-unattached` to `keep-last`.
@@ -271,32 +273,46 @@ like the session name.
 ### Action matrix
 
 tta works both outside and inside tmux. Inside, it switches an existing client
-within the same server rather than nesting a client. Automatic client inference
-is currently heuristic, not a reliable input-origin identity.
+within the same server rather than nesting a client. Which client moves follows
+**tmux's current-client rule for `switch-client`**; tta does not identify or pin it.
 
 | Selected work | Outside tmux | Inside the same server |
 | --- | --- | --- |
-| Existing session, omitted grouping | Create a satellite, then attach | Switch a client by session ID |
+| Existing session, omitted grouping | Create a satellite, then attach | Create a satellite, then switch a current client |
 | Existing session with `--group=false` | Attach by session ID | Switch a client by session ID |
-| Existing session with `--group` | Create a satellite, then attach | Create a satellite, then switch a client |
+| Existing session with `--group` | Create a satellite, then attach | Create a satellite, then switch a current client |
 | Project directory | Create and attach | Create detached, then switch on success |
 | Missing project, configured scaffold active | Generate, then create and attach | Generate, create detached, then switch |
 
 The real tmux client owns the terminal: direct execution replaces tta with it.
 Switching to a different server from inside tmux is an error.
 
-**Independent views are the outside default**, including SSH and reusable
-workflow/runner APIs. Explicit caller grouping policy is preserved. The
+**Independent views are the plain-entry default inside and outside tmux**,
+including fresh SSH terminals. Embedded callers retain their explicit
+`ViewPreference::Shared` or `Independent` policy. The
 [input-state contract](doc/entry/README.md) connects the Mermaid flow to the
 actual core resolution, observation and planning stages.
 
-**Known inside-switch limitation:** when two clients show the same shared pane,
-they use the same shell/environment/tty. Recent activity can make tmux choose
-the other terminal for a switch. This is reproduced with two real terminals on
-both backends; using CLI switching does not solve the identity ambiguity. The
-[historical trial](verification/trials/independent-views/README.md) preserves that
-defect. Guarded inside switching is separately scoped; this outside-default change
-does not claim to fix it or establish which terminal supplied shared-pane input.
+Inside independent entry uses **one tmux command queue**, the same lowering
+already shipped for inside `--group`:
+
+```text
+new-session -d -t ANCHOR_ID -s SATELLITE ; switch-client -t =SATELLITE ; set-option -t =SATELLITE: destroy-unattached keep-last
+```
+
+The view is created detached, the current client switches, then its lifecycle
+option is set. Attached `new-session` without `-d` is not a substitute: a pane-shell
+subprocess hits tmux's nesting guard. The [attached-command trial](verification/trials/attached-new-session/README.md)
+records that discovery and the different command-prompt boundary.
+
+**Known same-pane/delayed-invocation limitation:** two clients displaying the same
+shared pane use the same shell/environment/tty. If one invokes tta with a delay
+and the other becomes active before the switch, tmux's current-client rule can
+move the other terminal. The [historical two-terminal trial](verification/trials/independent-views/README.md)
+preserves this evidence. There is no tta client-identification, guard, refusal or
+compensation for that corner; independent window selection does not establish
+which terminal supplied shared-pane input. The [positive inside-entry suite](verification/switching/README.md)
+separately proves ordinary foreground entry from two distinct panes.
 
 ## Build and install
 
@@ -919,6 +935,7 @@ tmux observations establish outcomes rather than treating trace messages as proo
 
 Additional suites cover [satellite lifecycle and literal startup argv](session/runner/tests/satellites.rs),
 [two-real-terminal default independence and orphan rendezvous](verification/views/README.md),
+[plain inside entry from two panes and explicit consumer policy](verification/switching/README.md),
 [native/CLI launch execution and failure ordering](app/cli/tests/launch.rs),
 [shared scaffold policy](session/runner/tests/scaffold.rs),
 [CLI scaffold behavior](app/cli/tests/scaffold.rs),

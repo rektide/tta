@@ -1,12 +1,14 @@
 ---
 type: VerificationTrial
 title: Attached new-session — pane-shell versus client-owned command queue
-description: Real-terminal blocker for the operator-selected inside-entry queue on tmux 3.8, without adding client identification or a substitute mechanism
+description: Historical real-terminal rejection of attached new-session from pane shells on tmux 3.8; the final decision instead uses the shipped detached-create and switch queue
 resource: /verification/trials/attached-new-session/README.md
-status: blocked
+status: historical
 author: model:openai/gpt-6.1-sol#high
 date: 2026-11-10
 sources:
+  - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
+    title: Mark the rejected attached mechanism historical after final operator decision and link separate passing detached-create/switch acceptance
   - resource: opencode://ses_e38f2a334ffe71nqClgRzlwbiH
     title: Retain the selected minimal policy/lowering and verify its shell rejection against literal tmux and command-prompt controls
   - resource: /session/launcher/src/entry/action.rs
@@ -19,7 +21,17 @@ sources:
     title: new-session uses its command client and checks nesting for a new terminal client
 ---
 
-# Selected primitive implemented in the working copy; acceptance blocked
+# Historical attached primitive — rejected at the pane-shell boundary
+
+**Superseded by the final operator decision:** production plain inside entry now
+uses the already-shipped `new-session -d` → `switch-client` → `keep-last` queue,
+not attached `new-session`. The [positive inside-entry suite](/verification/switching/README.md)
+records its passing real-terminal acceptance. Everything below preserves the
+earlier attached-mechanism investigation; “working copy”, “selected” and “blocked”
+describe that historical attempt, not the present tree or ticket disposition.
+The script's plain-tta cases follow whichever binary is built now; its literal
+attached-command control still distinguishes the nesting-guard boundary. It is
+not the current positive acceptance suite.
 
 Work: **tta-launch-backends-switching**. The operator's 2026-11-10 decision
 supersedes the earlier visibility guard: inside plain entry chooses `OpenView`

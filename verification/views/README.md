@@ -7,6 +7,8 @@ status: implemented
 author: model:openai/gpt-6.1-sol#high
 date: 2026-11-06
 sources:
+  - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
+    title: Connect outside-view regression to the final inside plain-entry and explicit-policy real-terminal acceptance
   - resource: opencode://ses_e4e2b4bcbffePwraSmunm9Lmav
     title: Implement and exercise real-terminal regression across both backends, both execution modes, default/custom prefix and orphan survival
   - resource: /verification/driver/src/views.rs
@@ -25,8 +27,10 @@ sources:
 
 Unlike the [historical wrong-client reproduction](/verification/trials/independent-views/README.md),
 success here means the desired **outside** behavior holds. No assertion treats
-moving the wrong inside client as success. The separate inside-origin limitation
-remains documented in the [entry contract](/doc/entry/README.md#explicit-boundary-inside-client-origin).
+moving the wrong inside client as success. The separate
+[inside-entry suite](/verification/switching/README.md) proves plain entry from
+two distinct panes. Its tmux current-client limitation remains documented in the
+[entry contract](/doc/entry/README.md#explicit-boundary-inside-client-origin).
 
 ## Run
 

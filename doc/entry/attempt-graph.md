@@ -6,8 +6,10 @@ resource: /doc/entry/attempt-graph.md
 status: implemented
 author: model:openai/gpt-6.1-sol#high
 date: 2026-11-09
-updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-10}
+updated: {by: "model:openai/gpt-6.1-sol#high", at: 2026-11-10}
 sources:
+  - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
+    title: Regenerate the unchanged structural graph after settling Auto to independent inside and outside; explain the view-policy directive's changed default
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
     title: Promote this generated structural graph to the production architecture account after the 0.8.0 cutover
   - resource: opencode://ses_e3d6e664fffewNf1Zskfd1w5gU
@@ -50,6 +52,12 @@ show IDs, hierarchical paths and state-entry directives. Dotted initial edges
 enter compounds; solid edges show actual event routes. Numbers retain guard
 priority. `active` owns common `stop`/`cancel` routes inherited by its descendants.
 Native errors are stored before `stop`, never serialized into the actor.
+
+`settle_view` now settles `Auto` as independent inside and outside tmux:
+the existing `view_policy` independent guard takes `open_view`, while explicit
+Shared takes `enter_view`. This changes the native policy, not the chart's
+structure. Fresh binding and lowering use the same grouped queue as explicit
+inside `--group`; see the [view contract](README.md#independent-view-allocation-and-lifecycle).
 
 ```sh
 python3 verification/entry/graph.py --write
