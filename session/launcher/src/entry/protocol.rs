@@ -546,8 +546,16 @@ pub enum EntryError {
     Registry(#[source] anyhow::Error),
     #[error("invalid complete session inventory: {0}")]
     Inventory(String),
-    #[error("invalid name in complete session inventory: {0}")]
-    InventoryName(#[source] crate::ResolveError),
+    #[error(
+        "cannot allocate satellite name {name:?} for the workspace of session {anchor_id} ({anchor_name:?}): a base session name is not tmux-safe; rename that session or enter it directly — tta never sanitizes or renames existing sessions"
+    )]
+    UnsafeSatelliteName {
+        name: String,
+        anchor_id: crate::SessionId,
+        anchor_name: String,
+        #[source]
+        source: crate::ResolveError,
+    },
     #[error("ambiguous session selector {selector:?}: {candidates:?}; use a literal session name")]
     Ambiguous { selector: String, candidates: Vec<crate::Session> },
     #[error("project discovery guard failed: {0}")]

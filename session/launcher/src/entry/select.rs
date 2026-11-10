@@ -61,11 +61,18 @@ pub(super) struct WorkspaceCatalog {
 }
 
 impl WorkspaceCatalog {
+    /// Observed inventories tolerate sessions whose existing names are not
+    /// tmux-safe (`.`, `:`, control characters): live servers can hold them,
+    /// and tta targets existing sessions by canonical ID, never by name.
+    /// Genuine corruption still refuses the inventory: empty names, duplicate
+    /// IDs or literal names, and empty/unprintable actual groups.
     pub(super) fn from_read(request: ReadRequest, inventory: SessionInventory) -> Result<Self, EntryError> {
         let mut ids = std::collections::BTreeSet::new();
         let mut names = std::collections::BTreeSet::new();
         for session in inventory.sessions() {
-            crate::validation::validate_name(&session.name).map_err(EntryError::InventoryName)?;
+            if session.name.is_empty() {
+                return Err(EntryError::Inventory("empty session name".into()));
+            }
             if !ids.insert(session.id) || !names.insert(&session.name) {
                 return Err(EntryError::Inventory("duplicate session ID or literal name".into()));
             }

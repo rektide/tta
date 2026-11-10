@@ -163,6 +163,69 @@ fn planned_creation_preserves_literal_directory_and_name_and_refuses_races() {
     assert!(String::from_utf8_lossy(&raced.stderr).contains("duplicate session"));
 }
 
+#[test]
+fn dot_named_sessions_stay_observed_enterable_and_creation_proceeds() {
+    let mut server = Server::cold();
+    server.start();
+    // tmux itself holds such sessions (created outside tta); tta must observe
+    // them on both backends without invalidating the inventory.
+    server.run(&["new-session", "-d", "-s", "zerofs.md", "sleep", "120"]);
+    let dot = server.inventories()[0]
+        .iter()
+        .find(|session| session.name == "zerofs.md")
+        .expect("dot-named session decodes")
+        .id
+        .to_string();
+    // Existing-session entry plans an attach on the canonical ID, never the
+    // dotted name (name-targeting stays unambiguous).
+    let mut i = common::entry::input(server.directory.path(), "zerofs.md");
+    i.context.socket = tta_launcher::socket::Resolved::path(&server.socket);
+    i.context.client = ClientEntry::AttachTerminal;
+    i.intent.view = tta_launcher::entry::protocol::ViewPreference::Shared;
+    i.intent.roots = vec![server.directory.path().into()];
+    let sessions = server.inventories()[0].clone();
+    let enter = common::entry::export(common::entry::prepare(i, sessions.clone()), sessions.clone());
+    let enter = enter.shell(tta_command::Handoff::Run).unwrap();
+    assert!(enter.contains(&dot), "attach targets canonical ID: {enter}");
+    assert!(!enter.contains("-t zerofs.md"), "dotted name never becomes a tmux target: {enter}");
+    // Plain launch: a new project session is created beside the dot-named one.
+    let project = server.directory.path().join("smokeproj");
+    fs::create_dir(&project).unwrap();
+    let mut i = common::entry::input(server.directory.path(), "smokeproj");
+    i.context.socket = tta_launcher::socket::Resolved::path(&server.socket);
+    i.context.client = ClientEntry::SwitchWithinServer;
+    i.intent.roots = vec![server.directory.path().into()];
+    let plan = common::entry::export(common::entry::prepare(i, sessions.clone()), sessions);
+    let tta_command::Expression::And(and) = &plan else {
+        panic!("expected sequence")
+    };
+    assert!(and.steps[1].execute(Handoff::Run).unwrap().unwrap().success());
+    for inventory in server.inventories() {
+        assert!(inventory.iter().any(|session| session.name == "smokeproj"), "{inventory:?}");
+        assert!(inventory.iter().any(|session| session.name == "zerofs.md"), "{inventory:?}");
+    }
+    // Satellite allocation from the dot-named anchor refuses at binding,
+    // before any effect; nothing is sanitized, renamed or created.
+    let mut i = common::entry::input(server.directory.path(), "zerofs.md");
+    i.context.socket = tta_launcher::socket::Resolved::path(&server.socket);
+    i.context.client = ClientEntry::AttachTerminal;
+    i.intent.roots = vec![server.directory.path().into()];
+    let mut attempt = common::entry::prepare(i, server.inventories()[0].clone());
+    use tta_launcher::entry::protocol::{AttemptOutcome, Delivery, Event, Waiting};
+    attempt.advance(Event::Deliver(Delivery::Export)).unwrap();
+    common::entry::read(&mut attempt, server.inventories()[0].clone());
+    let Waiting::Finished(AttemptOutcome::Stopped { cause, .. }) = attempt.waiting() else {
+        panic!("{:?}", attempt.snapshot())
+    };
+    assert!(
+        matches!(&**cause, tta_launcher::entry::protocol::EntryError::UnsafeSatelliteName { name, anchor_name, .. } if name == "_zerofs.md-1" && anchor_name == "zerofs.md"),
+        "{cause:?}"
+    );
+    for inventory in server.inventories() {
+        assert!(!inventory.iter().any(|session| session.name.starts_with("_zerofs")), "{inventory:?}");
+    }
+}
+
 #[cfg(all(feature = "native", target_os = "linux", target_endian = "little"))]
 #[test]
 fn native_protocol_failures_are_not_misreported_as_cold_servers() {

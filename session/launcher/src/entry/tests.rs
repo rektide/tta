@@ -570,17 +570,88 @@ fn malformed_inventory_is_not_ambiguity_or_absence() {
     for sessions in [
         vec![orphan(), session(42, "different", None)],
         vec![orphan(), session(9, "view-project-42", None)],
-        vec![session(9, "bad:name", None)],
+        vec![session(9, "", None)],
         vec![session(9, "project", Some(""))],
+        vec![session(9, "pro\nject", Some("a\tb"))],
     ] {
         let mut attempt = EntryAttempt::start(invocation("project")).unwrap();
         supply(&mut attempt, sessions);
         assert_eq!(stopped(&attempt).0, "sessions_read");
-        assert!(matches!(stopped(&attempt).1, EntryError::Inventory(_) | EntryError::InventoryName(_)));
+        assert!(matches!(stopped(&attempt).1, EntryError::Inventory(_)));
         assert!(!controls(&attempt).contains(&ControlEvent::Empty));
         assert!(!controls(&attempt).contains(&ControlEvent::Unique));
         assert!(attempt.snapshot().plan.is_none());
     }
+}
+
+/// Observed sessions with non-tmux-safe names stay matchable and enterable;
+/// only genuine inventory corruption stops the read (the tolerance contract
+/// for live servers holding sessions like a dotted `zerofs.md`).
+#[test]
+fn non_tmux_safe_observed_names_stay_matchable_and_never_stop_the_read() {
+    for (selector, reason) in [("docs.md", MatchReason::Literal), ("docs", MatchReason::Substring { name: "docs.md".into() })] {
+        // Shared view enters the observed session itself: attach targets the
+        // canonical ID, so the dotted name never becomes a tmux name target.
+        let mut input = invocation(selector);
+        input.intent.view = ViewPreference::Shared;
+        let mut attempt = EntryAttempt::start(input).unwrap();
+        supply(&mut attempt, vec![session(7, "docs.md", None), session(8, "other", None)]);
+        let EntryDecision::EnterView { view, .. } = plan(&attempt).decision() else {
+            panic!()
+        };
+        assert_eq!(view.fingerprint.id.to_string(), "$7");
+        assert_eq!(view.fingerprint.name, "docs.md");
+        assert!(matches!(
+            plan(&attempt).basis(),
+            action::DecisionBasis::Workspace { matched_by, .. } if *matched_by == reason
+        ));
+        let exported = export(&mut attempt, vec![session(7, "docs.md", None), session(8, "other", None)]);
+        assert!(matches!(
+            exported.action.operation(),
+            BoundOperation::EnterView { view, .. } if view.id.to_string() == "$7"
+        ));
+    }
+    // Project creation also proceeds with such a session present.
+    let mut attempt = EntryAttempt::start(invocation_roots("project", vec!["/roots".into()])).unwrap();
+    supply(&mut attempt, vec![session(7, "docs.md", None)]);
+    supply_project(&mut attempt, inventory("/roots", "/physical/roots", &[("project", "/physical/roots/project")]));
+    assert!(matches!(plan(&attempt).decision(), EntryDecision::StartProject { session, .. } if session.name == "project"));
+}
+
+/// Satellite allocation from an invalid-named anchor refuses clearly at
+/// binding, before any effect; nothing is sanitized or renamed.
+#[test]
+fn satellite_allocation_from_an_invalid_named_anchor_refuses_at_binding() {
+    let mut attempt = EntryAttempt::start(invocation("docs.md")).unwrap();
+    let sessions = vec![session(7, "docs.md", None)];
+    supply(&mut attempt, sessions.clone());
+    assert!(matches!(plan(&attempt).decision(), EntryDecision::OpenView { .. }));
+    deliver(&mut attempt);
+    supply(&mut attempt, sessions);
+    let (boundary, cause) = stopped(&attempt);
+    assert_eq!(boundary, "binding_lower");
+    let EntryError::UnsafeSatelliteName {
+        name,
+        anchor_id,
+        anchor_name,
+        source,
+    } = cause
+    else {
+        panic!("{cause:?}")
+    };
+    assert_eq!(
+        (name.as_str(), anchor_id.to_string().as_str(), anchor_name.as_str()),
+        ("view-docs.md-1", "$7", "docs.md")
+    );
+    assert!(matches!(source, crate::ResolveError::InvalidName(_)));
+    // A group whose non-satellite base member carries a dot refuses too.
+    let mut attempt = EntryAttempt::start(invocation("view-project-42")).unwrap();
+    let grouped = vec![session(42, "view-project-42", Some("project")), session(7, "project.md", Some("project"))];
+    supply(&mut attempt, grouped.clone());
+    assert!(matches!(plan(&attempt).decision(), EntryDecision::OpenView { .. }));
+    deliver(&mut attempt);
+    supply(&mut attempt, grouped);
+    assert!(matches!(stopped(&attempt).1, EntryError::UnsafeSatelliteName { .. }));
 }
 
 #[test]

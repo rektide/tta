@@ -731,6 +731,54 @@ mod tests {
     }
 
     #[test]
+    fn non_tmux_safe_observed_names_project_into_completion_without_stopping_the_catalog() {
+        let mut first = query(&["/root"]);
+        bind(&mut first);
+        supply(
+            &mut first,
+            Ok(Observation::Sessions(SessionInventory::Present(vec![
+                crate::Session {
+                    id: "$7".parse().unwrap(),
+                    name: "zerofs.md".into(),
+                    group: None,
+                },
+                crate::Session {
+                    id: "$8".parse().unwrap(),
+                    name: "plain".into(),
+                    group: None,
+                },
+            ]))),
+        );
+        supply(&mut first, Ok(inventory("/root", "/root", &[("foo", "/root/foo")])));
+        let first = report(&first);
+        assert!(first.complete());
+        assert!(first.completion_names().contains(&"zerofs.md".into()));
+        assert!(
+            first
+                .candidates
+                .iter()
+                .any(|c| matches!(c, Candidate::View { selector, view } if selector == "zerofs.md" && view.fingerprint.id.to_string() == "$7"))
+        );
+        // A control-character name is tolerated in the inventory but stays
+        // outside the line-oriented completion protocol.
+        let mut second = query(&["/root"]);
+        bind(&mut second);
+        supply(
+            &mut second,
+            Ok(Observation::Sessions(SessionInventory::Present(vec![crate::Session {
+                id: "$9".parse().unwrap(),
+                name: "be\nll".into(),
+                group: None,
+            }]))),
+        );
+        supply(&mut second, Ok(inventory("/root", "/root", &[])));
+        let second = report(&second);
+        assert!(second.complete());
+        assert!(!second.completion_names().iter().any(|name| name.contains('\n')));
+        assert!(second.candidates.iter().any(|c| c.text() == "be\nll"));
+    }
+
+    #[test]
     fn catalog_chart_shares_binding_and_has_only_a_closed_read_directive_vocabulary() {
         fn walk(state: &serde_json::Value, reads: &mut usize) {
             if let Some(entries) = state["entry"].as_array() {

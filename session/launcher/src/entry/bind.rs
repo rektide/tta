@@ -160,7 +160,16 @@ pub(super) fn operation(
         EntryDecision::OpenView { work, naming, via } => {
             let anchor = sessions.inventory.sessions().iter().find(|s| s.id == work.anchor.id).expect("checked anchor");
             let name = crate::satellite_name(anchor, sessions.inventory.sessions(), &naming.prefix);
-            crate::validation::validate_name(&name).map_err(super::action::Error::from)?;
+            if let Err(source) = crate::validation::validate_name(&name) {
+                // Refuse before any effect: tmux would reject the derived name
+                // mid-queue, after the anchor's windows may already be shared.
+                return Err(EntryError::UnsafeSatelliteName {
+                    name,
+                    anchor_id: anchor.id,
+                    anchor_name: anchor.name.clone(),
+                    source,
+                });
+            }
             BoundOperation::OpenView {
                 anchor: work.anchor.clone(),
                 name,
