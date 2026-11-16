@@ -342,7 +342,7 @@ This launch-backend slice was verified with a pinned tmux **3.7c** fixture and
 also exercised against the current system tmux **3.8**.
 
 This development workspace has a path dependency on `../tmux-interface-control`
-(package `tmax` 0.7.0). The pure launcher uses `operations`; only the optional
+(package `tmax` 0.8.0). The pure launcher uses `operations`; only the optional
 runner's `native` feature enables `client`. Keep that sibling checkout available.
 
 ```sh

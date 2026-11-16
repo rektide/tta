@@ -74,11 +74,16 @@ The receiving pins and lock were refreshed in term-preserver commit `b5f3d43a`
 without a call-site change. Verification on 2026-11-16 passed 45 launcher/
 completion integration tests and 12 related unit tests; the real local native,
 local CLI and SSH proxy/PTY retry cases also passed in the
-[SSH toolkit](/verification/ssh/README.md). Both packages were tested in an
-isolated sibling layout with tta's pinned tmax 0.7.0 revision
-`fbf8965d5988621b8e2f427a57f28264d8c2ee84`: the live tmax checkout has advanced
-to 0.8.0 and no longer satisfies tta's existing exact pin. This change does not
-adopt that unrelated dependency upgrade, install binaries or alter live sessions.
+[SSH toolkit](/verification/ssh/README.md). Those runs used an isolated sibling
+layout with tta's then-pinned tmax 0.7.0 revision
+`fbf8965d5988621b8e2f427a57f28264d8c2ee84`, deliberately not adopting the
+then-newer live checkout.
+
+tta adopted the live **tmax 0.8.0** the same day (exact pin and both locks,
+additive on this consumer's usage surface; no call-site change). Re-verification
+against the live sibling passed 55 launcher/completion tests, tta's full
+workspace suite and clippy. Binaries were neither installed nor pushed by that
+adoption commit.
 
 Completion under `tta-lib` now queries the read-only
 `tta_launcher::entry::catalog::CatalogQuery` through

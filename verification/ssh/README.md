@@ -141,11 +141,17 @@ The workspace suite passed 248/248; the receiving consumer's launcher/completion
 suites passed 45/45 and 12 related unit tests passed. Workspace clippy with
 `-D warnings`, runner-free launcher and CLI-only checks passed.
 
-Verification used an isolated sibling layout with pinned tmax 0.7.0 revision
-`fbf8965d5988621b8e2f427a57f28264d8c2ee84`. The live tmax checkout is now 0.8.0,
-which does not satisfy tta's existing 0.7.0 exact pin; it was neither rewritten
-nor upgraded by this work. The commands above need a compatible sibling revision
-until dependency adoption is separately addressed.
+That run used an isolated sibling layout with the then-pinned tmax 0.7.0 revision
+`fbf8965d5988621b8e2f427a57f28264d8c2ee84`, deliberately not touching the
+live checkout.
+
+tta adopted the live **tmax 0.8.0** later the same day (exact pin and both
+locks; additive on tta's usage surface). Re-verification against the live
+sibling passed the full workspace suite 248/248 with clippy `-D warnings`, the
+receiving consumer's 55 launcher/completion tests, and this SSH toolkit with
+the identical matrix: 20 checks, 152 retained probes, 13 recorded terminal
+scenarios and exactly 13 `new-session` invocations, with owned endpoint absence
+and sshd cleanup verified.
 
 Reports retain versions, fixture/endpoint, observations with framing/status and
 diagnostics, PTY transcripts, actual inventories/artifacts, target tmux argv counts,
