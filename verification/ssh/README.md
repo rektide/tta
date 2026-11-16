@@ -6,8 +6,10 @@ resource: /verification/ssh/README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-27
-updated: { at: 2026-11-10, by: "model:zai-coding-plan/glm-5.3#max" }
+updated: { at: 2026-11-16, by: "model:openai/gpt-6.1-sol#high" }
 sources:
+  - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
+    title: Exercise idle-primary reuse over actual SSH, retain occupied-primary satellite cases and verify user retries resume the same session and work
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
     title: Update the SSH guide to the 0.8.0 package APIs, observation-only export evaluation and the three-case consumer matrix
   - resource: opencode://ses_e3d19979bffe2Eu6JnXnb11i7H
@@ -89,7 +91,9 @@ SSH; this is not evidence for a different operating system or network topology.
   through a real terminal, an unqualified clean miss refusing to choose a
   destination, and a qualified creation landing in the selected root with
   target Git/license defaults.
-- **Existing/grouped by default:** fresh suffix selection, one create → attach → `keep-last`
+- **Existing/independent by default:** first prove the detached primary is reused
+  without creation, then hold a real terminal attached to it while testing
+  fresh suffix selection, one create → attach → `keep-last`
   command queue, shared window IDs, actual option value and detach lifecycle.
   Target `TTA_SATELLITE_PREFIX` and an explicit prefix override are both exercised
   over genuine SSH. Contradictory local prefix variables do not leak remotely.
@@ -108,9 +112,9 @@ SSH; this is not evidence for a different operating system or network topology.
 - **Consumer (optional):** three real cases through term-preserver's own proxy,
   worker and PTYs — local native observer, local CLI observer, and embedded SSH.
   Each creates work, detaches, accepts an **explicit user retry**, observes the
-  newly selected independent view sharing the primary window with `keep-last`,
-  detaches and quits. Reusing the first action would fail or recreate rather
-  than yield that fresh view. The embedded SSH case passes explicit relative
+  idle primary reused with identical session/pane/process/window identity and
+  no satellite allocated, detaches and quits. Reusing the first creation action
+  would fail or recreate rather than resume that primary. The embedded SSH case passes explicit relative
   target root and directory under a different local cwd. Its managed master is
   explicitly disabled for this fixture's private lifecycle; shared option
   identity and default ControlMaster construction have separate unit coverage.
@@ -124,6 +128,24 @@ attempts. The exclusively owned endpoint's initial absence, final absence and
 sshd termination are verified. See the
 [cutover receipt](../../design/entry/cutover1.gpt61sol.md) for the full matrix
 and its raw logs.
+
+The **2026-11-16 / 0.10.0 idle-primary** run passed **20 checks, 152 retained
+probe records and 13 recorded terminal scenarios**, plus a separately held real
+primary terminal for the occupied-primary cases. It observed exactly **13**
+`new-session` invocations with the consumer enabled (the toolkit expects 10
+without it): user retries
+now reuse the three idle consumer primaries instead of creating three satellites.
+All three consumer retries preserve session/pane/process/window identity. The
+owned server's exact absence and sshd termination were verified after cleanup.
+The workspace suite passed 248/248; the receiving consumer's launcher/completion
+suites passed 45/45 and 12 related unit tests passed. Workspace clippy with
+`-D warnings`, runner-free launcher and CLI-only checks passed.
+
+Verification used an isolated sibling layout with pinned tmax 0.7.0 revision
+`fbf8965d5988621b8e2f427a57f28264d8c2ee84`. The live tmax checkout is now 0.8.0,
+which does not satisfy tta's existing 0.7.0 exact pin; it was neither rewritten
+nor upgraded by this work. The commands above need a compatible sibling revision
+until dependency adoption is separately addressed.
 
 Reports retain versions, fixture/endpoint, observations with framing/status and
 diagnostics, PTY transcripts, actual inventories/artifacts, target tmux argv counts,

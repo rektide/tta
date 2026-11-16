@@ -6,8 +6,10 @@ resource: /README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-19
-updated: { at: 2026-11-10, by: "model:openai/gpt-6.1-sol#high" }
+updated: { at: 2026-11-16, by: "model:openai/gpt-6.1-sol#high" }
 sources:
+  - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
+    title: Reuse an unattached primary at fresh binding; verify occupancy-aware independent entry across native and CLI execution and shell plans
   - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
     title: Default plain inside entry to the shipped grouped switch queue and verify two real terminals, explicit shared policy, outside and SSH regressions
   - resource: opencode://ses_e4e2be9c6ffe1NOXcKTwKGp6fj
@@ -196,12 +198,13 @@ while retaining their own current-window selection.
 
 That distinction gives two entry modes:
 
-- **`tta myproject`**, inside or outside tmux, creates a satellite session in the same group.
-  Each session can select a different window, with the same underlying work
-  available in both.
+- **`tta myproject`**, inside or outside tmux, reuses the primary session when
+  it has no attached clients. If it is occupied, tta creates a satellite session
+  in the same group, giving each terminal independent window selection over
+  the same underlying work.
 - **`tta --group=false myproject`** joins the selected session directly. Clients
   attached to that same session follow its current-window selection together.
-- Inside tmux, tta switches a current client to the satellite; outside it attaches
+- Inside tmux, tta switches a current client to the chosen session; outside it attaches
   a terminal. Explicit `--group` selects the same independent policy as the default.
 
 ```mermaid
@@ -221,10 +224,24 @@ of the terminal state.
 
 ### Grouped satellites, startup argv and initial directory
 
-On an existing match, tta chooses the smallest unused satellite suffix:
+On an existing match, tta checks the **primary's attached-client count** in the
+fresh binding inventory. Zero clients means attach/switch directly to the primary
+by session ID, without creating or renaming a session. Attached satellites do not
+make an idle primary occupied: the count belongs to that session, not the group.
+The primary is the actual group's non-satellite naming base (shortest name, then
+lexical order), or the selected ungrouped non-satellite session. If no primary
+survives, tta keeps the orphan behavior below rather than renaming a satellite.
+
+When the primary is occupied or absent, tta chooses the smallest unused satellite suffix:
 `_myproject-1`, `_myproject-2`, and so on. It creates that satellite detached,
 attaches or switches to its exact name, then sets its session option
 `destroy-unattached` to `keep-last`.
+
+This applies to both plain entry and explicit `--group`. `--dir` only affects a
+newly allocated session; reusing the primary leaves its directory/options alone.
+The check is an observation, not a reservation: simultaneous entrants can both
+observe an idle primary before either attaches. Shell plans freeze this choice
+at export time; they do not recheck occupancy when evaluated later.
 
 **The view is disposable; the shared work persists.** An unattached satellite
 is removed while another session in the group remains. If it is the last
@@ -278,9 +295,9 @@ within the same server rather than nesting a client. Which client moves follows
 
 | Selected work | Outside tmux | Inside the same server |
 | --- | --- | --- |
-| Existing session, omitted grouping | Create a satellite, then attach | Create a satellite, then switch a current client |
+| Existing workspace with idle primary, omitted grouping or `--group` | Attach to primary by ID | Switch a current client to primary by ID |
+| Existing workspace with occupied or absent primary, omitted grouping or `--group` | Create a satellite, then attach | Create a satellite, then switch a current client |
 | Existing session with `--group=false` | Attach by session ID | Switch a client by session ID |
-| Existing session with `--group` | Create a satellite, then attach | Create a satellite, then switch a current client |
 | Project directory | Create and attach | Create detached, then switch on success |
 | Missing project, configured scaffold active | Generate, then create and attach | Generate, create detached, then switch |
 
@@ -293,7 +310,7 @@ including fresh SSH terminals. Embedded callers retain their explicit
 [input-state contract](doc/entry/README.md) connects the Mermaid flow to the
 actual core resolution, observation and planning stages.
 
-Inside independent entry uses **one tmux command queue**, the same lowering
+When a satellite is needed, inside independent entry uses **one tmux command queue**, the same lowering
 already shipped for inside `--group`:
 
 ```text
@@ -896,6 +913,11 @@ The [catalog structural graph](doc/entry/catalog-graph.md) is generated from
 its executable definition.
 
 ### Version history
+
+**0.10.0** carries per-session occupancy as `Session.attached`. Independent
+`EntryDecision::OpenView` binds to `BoundOperation::EnterView` for an idle
+primary, or `BoundOperation::OpenView` when a satellite is needed. Runner
+`operation_label` now describes a bound operation, not the preliminary decision.
 
 The 0.7 surface — `Workflow` replay, `resolve_unique`, `prepare()`/
 `ssh::prepare` and the parallel portable/native `LaunchPlan` — was removed in

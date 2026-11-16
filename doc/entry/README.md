@@ -6,8 +6,10 @@ resource: /doc/entry/README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#high
 date: 2026-11-06
-updated: {by: "model:openai/gpt-6.1-sol#high", at: 2026-11-10}
+updated: {by: "model:openai/gpt-6.1-sol#high", at: 2026-11-16}
 sources:
+  - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
+    title: Carry per-session occupancy into fresh binding; independent entry reuses the idle primary without reranking work
   - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
     title: Settle inside Auto as independent through the existing bind/lower path and verify the shipped queue with real terminals
   - resource: opencode://ses_e39133304ffeYEaV6FnA6G2yXN
@@ -317,8 +319,9 @@ choosing a winner.
 ## Independent view allocation and lifecycle
 
 The first project entry creates an ordinary session named after the
-project (or an explicit `--session-name`). Every subsequent independent entry
-creates a distinct session sharing the selected session's actual group
+project (or an explicit `--session-name`). Subsequent independent entry reuses
+that primary when it has **zero attached clients**; only an occupied or absent
+primary needs a distinct satellite sharing the selected workspace's actual group
 windows/panes. Changing one session's current window does not change another's.
 Shared panes still share running processes and pane-local state.
 
@@ -326,15 +329,25 @@ Allocation happens at **binding**, from the fresh binding inventory: the
 selected anchor's ID, name and group must still agree with the selection
 snapshot; stop on disappearance or change; do not rerank, scaffold, retry or
 silently choose another workspace. For the selected actual group, prefer a
-non-satellite member's name as base (shortest name, then lexical order); with
-only satellites, use the selected session's one-step alias. An ungrouped
-selection uses its own name/alias. Allocation chooses the smallest positive
+non-satellite member as primary (shortest name, then lexical order). If its fresh
+`Session.attached` count is zero, bind directly to it by canonical ID, without
+renaming or changing its directory/options. Occupied satellites do not count
+against that primary: occupancy is per-session, not per-group. The same rule
+applies to the selected ungrouped non-satellite session. Occupancy is not part of
+`ViewFingerprint`; coming/going clients do not invalidate anchor identity.
+
+Otherwise, with only satellites, use the selected session's one-step alias;
+an ungrouped satellite uses its alias. Satellite allocation chooses the smallest positive
 decimal counter whose **complete generated name** is unused among all sessions,
 including unrelated groups: exact names, not parsed integers, determine
 collisions (`_project-01` does not occupy `_project-1`), and allocation never
 produces `_` + an already decorated satellite + another suffix. No lock is
 implied; concurrent entrants can collide and tmux failure stops the queue with
-no blind retry or alternate-match fallback.
+no blind retry or alternate-match fallback. Primary reuse is also observational,
+not an atomic reservation: simultaneous attempts can both observe zero clients
+and subsequently share a primary. Exports freeze the binding-time choice and
+do not reobserve attachments when evaluated. No idle-satellite reuse, primary
+recreation, automatic renaming or group-wide cleanup is added.
 
 Detached create → attach/switch → `destroy-unattached=keep-last` stays **one CLI tmux
 queue** in every delivery shape and in shell/SSH output. This avoids detached
@@ -347,26 +360,32 @@ selected session's window selection instead. Omitted grouping (`Auto`) resolves
 to **independent inside and outside**, consistently across CLI and embedded
 attempts. Explicit caller policy is never replaced. The chart's existing
 `view_policy` state emits the settled policy, then its ordered `independent`
-guard routes to `open_view`; explicit Shared takes `enter_view`. No client
-observation, identification, guard or refusal states are added.
+guard routes to `open_view`; explicit Shared takes `enter_view`. Per-session
+occupancy travels in the existing session observation; no client-identification,
+extra read, guard or refusal states are added.
 
 ```mermaid
 flowchart LR
     view_policy["view_policy / settle_view"] -->|"Auto or Independent, inside or outside"| open_view["open_view / plan_open_view<br/>EntryDecision::OpenView"]
     view_policy -->|"explicit Shared"| enter_view["enter_view / plan_enter_view<br/>EntryDecision::EnterView"]
-    open_view --> binding["bind_action<br/>fresh anchor check and satellite allocation"]
-    binding --> queue["one TerminalBlock<br/>new-session -d → attach/switch → keep-last"]
+    open_view --> binding["bind_action<br/>fresh anchor check and primary occupancy"]
+    binding -->|idle primary| reuse["TerminalBlock<br/>attach/switch by primary ID"]
+    binding -->|occupied or absent primary| queue["one TerminalBlock<br/>new-session -d → attach/switch → keep-last"]
 ```
 
-`bind::operation` still validates the chosen anchor and allocates its name from
-fresh sessions. `bind::shape` retains `TerminalBlock` for OpenView on both
-backends. Inside lowering is `new-session -d -t ANCHOR_ID -s SATELLITE`, then
+`EntryDecision::OpenView` expresses independent entry in the chosen workspace,
+not unconditional creation. `bind::operation` validates the chosen anchor and
+settles reuse/allocation from fresh sessions: `BoundOperation::EnterView` for an
+idle primary, otherwise `BoundOperation::OpenView` with a fresh satellite name.
+It never substitutes a different workspace. `bind::shape` retains `TerminalBlock`
+on both backends. For satellites, inside lowering is `new-session -d -t ANCHOR_ID -s SATELLITE`, then
 `switch-client -t =SATELLITE`, then targeted `set-option destroy-unattached
 keep-last`, all in that one tmux queue. Outside and SSH retain their existing
 attach instead of switch. This is the already-shipped inside `--group` lowering,
 not a new execution path. Startup argv and window naming are new-work-only;
-an independent view may set its session starting directory, never replace the
-shared panes' cwd or processes.
+a newly allocated independent view may set its session starting directory;
+reusing an existing primary ignores that override. Neither replaces the shared
+panes' cwd or processes. Runner trace labels describe the actual bound operation.
 
 ## The read-only catalog
 

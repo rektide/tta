@@ -401,6 +401,14 @@ impl Fixture {
         let mut terminal = Terminal::spawn(command)?;
         let mut run = || -> Result<Value> {
             let state = self.attached(name)?;
+            let identity = self.tmux(&[
+                "display-message",
+                "-p",
+                "-t",
+                &format!("={name}:"),
+                "#{session_id} #{pane_id} #{pane_pid} #{window_id}",
+            ])?;
+            ensure!(identity.success, "entry identity read failed: {identity:?}");
             let group = if let Some(base) = name.strip_prefix('_').and_then(|value| value.strip_suffix("-1")) {
                 let primary = self.tmux(&["display-message", "-p", "-t", &format!("={base}"), "#{window_id}"])?;
                 let satellite = self.tmux(&["display-message", "-p", "-t", &format!("={name}"), "#{window_id}"])?;
@@ -425,16 +433,19 @@ impl Fixture {
                     // The user, not the library, authorizes a fresh attempt.
                     terminal.writer.write_all(b" ")?;
                     terminal.writer.flush()?;
-                    let retry_name = format!("_{name}-1");
-                    let inventory = self.attached(&retry_name)?;
-                    let primary = self.tmux(&["display-message", "-p", "-t", &format!("={name}"), "#{window_id}"])?;
-                    let independent = self.tmux(&["display-message", "-p", "-t", &format!("={retry_name}"), "#{window_id}"])?;
-                    let keep = self.tmux(&["show-options", "-v", "-t", &format!("={retry_name}:"), "destroy-unattached"])?;
+                    let inventory = self.attached(name)?;
+                    let resumed = self.tmux(&[
+                        "display-message",
+                        "-p",
+                        "-t",
+                        &format!("={name}:"),
+                        "#{session_id} #{pane_id} #{pane_pid} #{window_id}",
+                    ])?;
                     ensure!(
-                        primary.success && independent.success && primary.stdout == independent.stdout && keep.success && keep.stdout == "keep-last\n",
-                        "fresh retry did not open a coherent independent view"
+                        resumed.success && resumed.stdout == identity.stdout && !inventory.lines().any(|line| line.starts_with(&format!("_{name}-"))),
+                        "fresh retry did not reuse the idle primary and original work"
                     );
-                    retry = Some(json!({"inventory": inventory, "primary_window": primary, "retry_window": independent, "keep_last": keep}));
+                    retry = Some(json!({"inventory": inventory, "original_identity": identity, "resumed_identity": resumed}));
                     terminal.writer.write_all(b"\x02d")?;
                     terminal.writer.flush()?;
                     wait_text_count(&terminal, "space=retry q=quit", 2, self.timeout)?;
@@ -638,6 +649,20 @@ fn run(config: &Config, fixture: &mut Fixture, report: &mut Report) -> Result<()
     let expected = format!("{}\0arg with spaces\0quote' $; # 雪\0\0", initial.display());
     ensure!(argv.stdout == expected, "literal argv/cwd changed: {argv:?}");
     report.checks.push(json!({"check": "cold/project; target defaults; literal startup argv and relative target cwd", "decision": format!("{:?}", prepared.plan.decision()), "argv": argv}));
+
+    // Reuse the now-detached primary through the actual SSH observer, then keep
+    // its real terminal attached while exercising occupied-primary allocation.
+    let resume = fixture.prepare(Request::builder().argument(name.into()).build(), report)?;
+    ensure!(
+        matches!(
+            resume.action.action().operation(),
+            tta_launcher::entry::action::BoundOperation::EnterView { .. }
+        ),
+        "idle SSH primary not reused"
+    );
+    let mut primary_terminal = Terminal::spawn(fixture.command_builder(resume.command()))?;
+    let primary_inventory = fixture.attached(name)?;
+    report.checks.push(json!({"check": "SSH idle primary reused without creation; occupied primary retained for satellite scenarios", "inventory": primary_inventory, "shell": resume.action.shell()}));
 
     let grouped = fixture.prepare(
         Request::builder().argument(name.into()).roots(vec!["/unusable/project/root".into()]).build(),
@@ -876,6 +901,11 @@ fn run(config: &Config, fixture: &mut Fixture, report: &mut Report) -> Result<()
     report
         .checks
         .push(json!({"check": "CLI SSH print-shell discovers read-only and emits an evaluable LOCAL SSH invocation", "output": emission}));
+    primary_terminal.writer.write_all(b"\x02d")?;
+    primary_terminal.writer.flush()?;
+    primary_terminal.wait(fixture.timeout)?;
+    ensure!(primary_terminal.exit == Some(0), "primary holder detach failed");
+    primary_terminal.stop(fixture.timeout)?;
 
     std::fs::create_dir(fixture.root.join("cli-direct"))?;
     let mut direct = CommandBuilder::new(&tta);
@@ -934,7 +964,7 @@ fn run(config: &Config, fixture: &mut Fixture, report: &mut Report) -> Result<()
             command.env("TTA_CONFIG", fixture.directory.path().join("registry.toml"));
             command.env("TTA_BACKEND", backend);
             fixture.terminal(command, &name, report, true, false)?;
-            report.checks.push(json!({"check": "local embedded consumer: real proxy/PTY, fresh project attempt, detach, user-authorized retry selects running work and opens one independent keep-last view, detach and quit", "backend": backend}));
+            report.checks.push(json!({"check": "local embedded consumer: real proxy/PTY, fresh project attempt, detach, user-authorized retry reuses the idle primary and original work, detach and quit", "backend": backend}));
         }
         std::fs::create_dir(fixture.root.join("consumer-project"))?;
         let mut command = CommandBuilder::new(std::path::absolute(consumer)?);
@@ -961,7 +991,7 @@ fn run(config: &Config, fixture: &mut Fixture, report: &mut Report) -> Result<()
     }
     let calls = std::fs::read(fixture.directory.path().join("tmux-argv"))?;
     let new_sessions = calls.split(|b| *b == 0).filter(|word| *word == b"new-session").count();
-    let expected = if config.consumer.is_some() { 16 } else { 10 };
+    let expected = if config.consumer.is_some() { 13 } else { 10 };
     ensure!(new_sessions == expected, "unexpected tmux creation replay: {new_sessions}, expected {expected}");
     report.checks.push(json!({"check": "recorded target tmux argv: exactly one mutation invocation per authorized attempt", "new_session_invocations": new_sessions, "argv_bytes": calls}));
     Ok(())

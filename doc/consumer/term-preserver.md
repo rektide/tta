@@ -1,13 +1,15 @@
 ---
 type: ConsumerAccount
 title: term-preserver — owned entry attempts and delegated terminal effects
-description: Implemented 0.8.0→0.9.0 adoption through EntryAttempt, observe and execute interpreters with CatalogQuery completion, explicit grouping and consumer-owned transport/master/retry, verified by actual local/SSH consumer retries
+description: Implemented 0.10.0 adoption through EntryAttempt with occupancy-aware independent entry, CatalogQuery completion, explicit grouping and consumer-owned transport/master/retry
 resource: /doc/consumer/term-preserver.md
 status: implemented
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-27
-updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-10}
+updated: {by: "model:openai/gpt-6.1-sol#high", at: 2026-11-16}
 sources:
+  - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
+    title: Carry per-session occupancy into independent entry and refresh receiving 0.10.0 pins and lock without changing consumer call sites
   - resource: opencode://ses_e39133304ffeYEaV6FnA6G2yXN
     title: Reconcile the dot-named-session CLI-vs-lib divergence, move the consumer to 0.9.0 pins and record observed-name tolerance
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
@@ -38,9 +40,9 @@ sources:
 
 [term-preserver's launch guide](file:///home/rektide/src/term-preserver/doc/launch/README.md)
 owns consumer behavior. Under its `tta-lib` feature the consumer now embeds
-the **0.9.0** tta packages (exact internal pins; the consumer's own public
-version stays 0.2.0). The 0.9.0 bump is an API marker, not a call-site
-change: the consumer's embedded entry call sites and completion queries are
+the **0.10.0** tta packages (exact internal pins; the consumer's own public
+version stays 0.2.0). The 0.10.0 bump adds `Session.attached` and makes runner
+operation labels describe bound actions. The consumer's entry call sites and completion queries are
 untouched, and `Stopped` causes surface through the same
 `launcher::embedded_tta` error mapping. Both embedded call sites — local
 (`launcher::embedded_tta`) and SSH (`launcher::embedded_ssh`) — acquire one
@@ -58,6 +60,25 @@ prompt remain consumer-owned; a user retry builds a **fresh attempt** with
 fresh observations. `Stopped` outcomes surface the boundary and retained
 effect knowledge (including a possibly executed mutation) rather than asking
 anyone to replay; `Delegated`/terminal receipts exit with the client's status.
+
+Independent entry now reuses the actual group's idle primary at fresh binding,
+instead of allocating a satellite unconditionally. Consumer `Shared` remains
+direct entry; `Independent` reuses the primary with zero attached clients and
+allocates a satellite only when the primary is occupied or absent. An explicit
+user retry after detach therefore resumes the same primary/session/pane/process
+when it is free. No consumer-specific matching or retry policy is added; the
+[entry contract](/doc/entry/README.md#independent-view-allocation-and-lifecycle)
+owns occupancy, group identity and the non-reserving snapshot boundary.
+
+The receiving pins and lock were refreshed in term-preserver commit `b5f3d43a`
+without a call-site change. Verification on 2026-11-16 passed 45 launcher/
+completion integration tests and 12 related unit tests; the real local native,
+local CLI and SSH proxy/PTY retry cases also passed in the
+[SSH toolkit](/verification/ssh/README.md). Both packages were tested in an
+isolated sibling layout with tta's pinned tmax 0.7.0 revision
+`fbf8965d5988621b8e2f427a57f28264d8c2ee84`: the live tmax checkout has advanced
+to 0.8.0 and no longer satisfies tta's existing exact pin. This change does not
+adopt that unrelated dependency upgrade, install binaries or alter live sessions.
 
 Completion under `tta-lib` now queries the read-only
 `tta_launcher::entry::catalog::CatalogQuery` through
@@ -85,7 +106,7 @@ embedded path, and tta 0.9.0 tolerates observed non-tmux-safe names in both
 paths (tta ticket `tta-observed-session-names`): live servers with sessions
 like `zerofs.md` keep working for existing-session entry and project creation
 through both consumer backends, while creation validation stays strict and
-satellite allocation from such an anchor stops with
+satellite allocation from an occupied such anchor stops with
 `EntryError::UnsafeSatelliteName` before any effect — surfaced by the
 consumer as a stopped launch, never a sanitize/rename.
 
