@@ -24,6 +24,7 @@ use tta_runner::execute::local as execute_local;
 use tta_runner::observe::{self, local as read_local};
 
 mod environment;
+mod umbriel;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 enum Backend {
@@ -39,7 +40,7 @@ enum Backend {
 #[command(
     version,
     about,
-    after_help = "Matching is case-sensitive and literal: exact session name, then workspace alias, then shortest substring.\nTies across distinct workspaces are ambiguous. Sessions always take priority.\nPlain entry opens an independent view inside and outside tmux; --group=false shares window selection.\nExample: tta_plan=$(tta --print-shell project) && eval \"$tta_plan\""
+    after_help = "Plain local entry first tries to focus a matching Umbriel window.\nFor tmux entry, matching is case-sensitive and literal: exact session name, then workspace alias, then shortest substring.\nTies across distinct workspaces are ambiguous. Sessions take priority over directories.\nUse --group for an independent tmux view or --group=false to share window selection.\nExample: tta_plan=$(tta --print-shell project) && eval \"$tta_plan\""
 )]
 struct Args {
     /// Observe and launch on an SSH target; the target needs no installed tta
@@ -75,7 +76,7 @@ struct Args {
     /// Unset a target variable after selected shell startup
     #[arg(long, requires = "ssh")]
     target_unset: Vec<String>,
-    /// Session or immediate project directory name fragment (not a glob)
+    /// Window, session or immediate project directory name fragment (not a glob)
     #[arg(required_unless_present = "completion_candidates")]
     argument: Option<String>,
     /// Read-only shell completion inventory (one name per line)
@@ -99,6 +100,9 @@ struct Args {
     /// Explicit scaffold registry path (on the target for --ssh)
     #[arg(long)]
     scaffold_config: Option<PathBuf>,
+    /// Prefer an existing Umbriel window for local entry [env: TTA_FOCUS_WINDOW; default: true]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    focus_window: Option<bool>,
     /// Independent view (default): reuse an idle primary, otherwise create a satellite; --group=false shares window selection
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     group: Option<bool>,
@@ -261,6 +265,14 @@ fn run(args: Args) -> Result<ExitCode> {
     }
     if args.completion_candidates.is_some() {
         return run_completion(args);
+    }
+    if let Some(plan) = umbriel::focus_plan(&args)? {
+        if args.print_shell {
+            println!("{}", plan.shell(if args.exec_shell { Handoff::Exec } else { Handoff::Run })?);
+        } else {
+            tta_runner::command::execute(&plan, Handoff::Exec).context("could not focus Umbriel window")?;
+        }
+        return Ok(ExitCode::SUCCESS);
     }
     let backend = args.backend.unwrap_or_default();
     let mut attempt = EntryAttempt::acquire(context::Acquisition {

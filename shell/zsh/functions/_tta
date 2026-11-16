@@ -7,6 +7,7 @@ local option
 
 _arguments -s -S -C \
   '*--root=[Ordered project root, repeatable]:project root:_directories' \
+  '--focus-window=-[Prefer an existing Umbriel window (default)]:enabled:(true false)' \
   '--group=-[Independent view (default); false shares selection]:enabled:(true false)' \
   '--satellite-prefix=[Satellite name prefix]:prefix:' \
   '--dir=[Initial directory for a new session]:initial directory:_directories' \

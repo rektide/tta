@@ -18,6 +18,8 @@ scaffold-by-default = []
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tmax.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

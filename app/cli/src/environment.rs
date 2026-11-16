@@ -47,19 +47,26 @@ pub(crate) fn configure(mut args: Args) -> Result<Args> {
         let text = value.to_str().ok_or_else(|| anyhow!("TTA_BACKEND must be UTF-8"))?;
         args.backend = Some(Backend::from_str(text, false).map_err(|error| anyhow!("TTA_BACKEND: {error}"))?);
     }
+    if args.focus_window.is_none() && args.completion_candidates.is_none() {
+        args.focus_window = boolean("TTA_FOCUS_WINDOW")?;
+    }
     configure_trace(&mut args)?;
     Ok(args)
 }
 
 fn configure_trace(args: &mut Args) -> Result<()> {
-    if args.trace.is_none()
-        && let Some(value) = value("TTA_TRACE")
-    {
-        args.trace = Some(match value.to_str() {
-            Some("true" | "1") => true,
-            Some("false" | "0") => false,
-            _ => bail!("TTA_TRACE must be true, false, 1, or 0"),
-        });
+    if args.trace.is_none() {
+        args.trace = boolean("TTA_TRACE")?;
     }
     Ok(())
+}
+
+fn boolean(name: &str) -> Result<Option<bool>> {
+    value(name)
+        .map(|value| match value.to_str() {
+            Some("true" | "1") => Ok(true),
+            Some("false" | "0") => Ok(false),
+            _ => bail!("{name} must be true, false, 1, or 0"),
+        })
+        .transpose()
 }
