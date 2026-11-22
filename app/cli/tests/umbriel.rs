@@ -2,7 +2,7 @@ use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
 mod common;
 
-const WINDOWS: &str = r#"[{"id":"a","title":"atlas-tools","app_id":"kitty"},{"id":"b","title":"atlas - editor","app_id":"kitty"}]"#;
+const WINDOWS: &str = r#"[{"id":"a","title":"atlas-tools","app_id":"kitty","active":false},{"id":"b","title":"atlas - editor","app_id":"kitty","active":false}]"#;
 
 fn fixture() -> (tempfile::TempDir, Command) {
     let temp = common::scratch_dir("tta-umbriel-");
@@ -39,6 +39,21 @@ fn default_focus_shortcuts_tmux_and_preserves_action_status() {
         let output = cmd.env("FOCUS_STATUS", code.to_string()).arg("atla").output().unwrap();
         assert_eq!(output.status.code(), Some(code));
         assert_eq!(fs::read_to_string(temp.path().join("calls")).unwrap(), "query\nfocus b\n");
+    }
+}
+
+#[test]
+fn invoking_terminals_command_title_is_never_a_destination() {
+    let active = r#"{"id":"self","title":"tta atlas","app_id":"kitty","focused":true,"active":true}"#;
+    let elsewhere = r#"{"id":"away","title":"work on atlas","app_id":"kitty","focused":true,"active":false}"#;
+    for (windows, expected) in [
+        (format!("[{active}]"), "'new-session'"),
+        (format!("[{active},{elsewhere}]"), "'window-focus' 'away'"),
+    ] {
+        let (_temp, mut cmd) = fixture();
+        let output = cmd.env("WINDOWS", windows).args(["--print-shell", "atlas"]).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(String::from_utf8_lossy(&output.stdout).contains(expected));
     }
 }
 

@@ -197,7 +197,8 @@ the decisions and evidence.
 On Umbriel, `tta atlas` focuses an existing window such as `atlas - editor`
 without creating or attaching a tmux session. The CLI compares the fragment
 literally and case-sensitively against the title, the part before the first
-` - `, and the application ID. The shortest matching field wins, so an exact
+` - `, and the application ID. It excludes the active window: the shell may
+temporarily title it `tta atlas` while the command runs. The shortest matching field wins, so an exact
 `atlas` beats `atlas-tools`. If several windows tie, none matches, or the
 Umbriel inventory is unavailable, tta continues with normal tmux entry.
 Once a window is selected, a focus error is reported without creating a session.

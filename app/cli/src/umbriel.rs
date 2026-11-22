@@ -13,6 +13,7 @@ struct Window {
     id: String,
     title: String,
     app_id: String,
+    active: bool,
 }
 
 fn inventory() -> Result<Vec<Window>> {
@@ -36,6 +37,9 @@ fn unique_match<'a>(windows: &'a [Window], selector: &str) -> Option<&'a Window>
     // Rank the session itself, rather than letting a long current title penalize it.
     let mut candidates: Vec<_> = windows
         .iter()
+        // Shell integration may title the invoking terminal "tta <selector>".
+        // `active` is global; `focused` also marks windows on inactive workspaces.
+        .filter(|window| !window.active)
         .filter_map(|window| {
             let name = window.title.split_once(" - ").map_or(window.title.as_str(), |(name, _)| name);
             let rank = [name, &window.title, &window.app_id]
