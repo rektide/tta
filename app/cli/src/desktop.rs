@@ -15,9 +15,11 @@ pub(super) enum Backend {
     Niri,
     #[cfg(feature = "umbriel-cli")]
     UmbrielCli,
+    #[cfg(feature = "wayland")]
+    Wayland,
 }
 
-#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli"))]
+#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
 impl Backend {
     const AUTO_ORDER: &[Self] = &[
         #[cfg(feature = "umbriel-native")]
@@ -26,6 +28,8 @@ impl Backend {
         Self::Niri,
         #[cfg(feature = "umbriel-cli")]
         Self::UmbrielCli,
+        #[cfg(feature = "wayland")]
+        Self::Wayland,
     ];
 
     fn hinted(self) -> bool {
@@ -36,6 +40,8 @@ impl Backend {
             Self::Niri => set(window_activation::niri::SOCKET_PATH_ENV),
             #[cfg(feature = "umbriel-cli")]
             Self::UmbrielCli => umbriel_hint(),
+            #[cfg(feature = "wayland")]
+            Self::Wayland => set("WAYLAND_DISPLAY"),
             Self::Auto => false,
         }
     }
@@ -65,12 +71,12 @@ pub(super) fn eligible(args: &Args) -> bool {
         || set("TTA_SOCKET_PATH"))
 }
 
-#[cfg(not(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli")))]
+#[cfg(not(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland")))]
 pub(super) fn try_focus(_: &Args) -> Result<Option<ExitCode>> {
     Ok(None)
 }
 
-#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli"))]
+#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
 pub(super) fn try_focus(args: &Args) -> Result<Option<ExitCode>> {
     if !eligible(args) {
         return Ok(None);
@@ -95,18 +101,18 @@ pub(super) fn try_focus(args: &Args) -> Result<Option<ExitCode>> {
     Ok(None)
 }
 
-#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli"))]
+#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
 enum Probe {
     Unavailable,
     Miss,
     Selected(ExitCode),
 }
 
-#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli"))]
+#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
 #[path = "desktop_match.rs"]
 mod matching;
 
-#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli"))]
+#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
 mod implementations {
     use super::matching::unique_match;
     use super::*;
@@ -149,6 +155,19 @@ mod implementations {
                 },
                 cli_status,
             ),
+            #[cfg(feature = "wayland")]
+            Backend::Wayland => attempt(
+                choice,
+                args,
+                selector,
+                window_activation::wayland::Wayland::from_env(),
+                |_, _| {
+                    anyhow::bail!(
+                        "cannot export a live Wayland window handle; run tta directly to focus it or use --focus-window=false for a tmux plan"
+                    )
+                },
+                native_status,
+            ),
             Backend::Auto => unreachable!("auto is expanded into concrete candidates"),
         }
     }
@@ -189,7 +208,7 @@ mod implementations {
         Ok(Probe::Selected(result))
     }
 
-    #[cfg(any(feature = "niri", feature = "umbriel-native"))]
+    #[cfg(any(feature = "niri", feature = "umbriel-native", feature = "wayland"))]
     fn native_status(result: Result<(), impl Into<anyhow::Error>>) -> Result<ExitCode> {
         result.map(|()| ExitCode::SUCCESS).map_err(Into::into)
     }

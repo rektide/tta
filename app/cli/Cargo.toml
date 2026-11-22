@@ -8,12 +8,13 @@ repository.workspace = true
 readme = "../../README.md"
 
 [features]
-default = ["native", "umbriel-native", "scaffold-rekon", "scaffold-rekon-native", "scaffold-by-default"]
+default = ["native", "umbriel-native", "wayland", "scaffold-rekon", "scaffold-rekon-native", "scaffold-by-default"]
 native = ["tta-runner/native"]
 cli = ["tta-runner/cli"]
 niri = ["dep:window-activation", "window-activation/niri"]
 umbriel-native = ["dep:window-activation", "window-activation/umbriel-native"]
 umbriel-cli = ["dep:window-activation", "window-activation/umbriel-cli"]
+wayland = ["dep:window-activation", "window-activation/wayland"]
 scaffold-rekon = ["tta-launcher/scaffold-rekon"]
 scaffold-rekon-native = ["tta-launcher/scaffold-rekon-native"]
 scaffold-by-default = []

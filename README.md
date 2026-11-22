@@ -212,6 +212,7 @@ considers compiled backends with a matching environment hint, in this order:
 | `umbriel` | `umbriel-native` (default) | `UMBRIEL_SOCKET`, or a Wayland display and runtime directory with `Umbriel` in `XDG_CURRENT_DESKTOP` |
 | `niri` | `niri` (opt-in) | `NIRI_SOCKET` |
 | `umbriel-cli` | `umbriel-cli` (opt-in; requires `umbriel` on PATH) | Same hint as native Umbriel |
+| `wayland` | `wayland` (default) | `WAYLAND_DISPLAY`; requires the compositor to advertise `zwlr_foreign_toplevel_manager_v1` |
 
 Auto tries the next hinted backend only when inventory is unavailable. A
 successful inventory with no unique match (including a tie or an empty list)
@@ -221,7 +222,7 @@ tmux. Once a window is selected, tta requests focus at most once and reports
 failure without trying another backend or entering tmux. An acknowledgment is
 not independent confirmation that keyboard focus changed.
 
-`tta --print-shell atlas` observes windows but does not focus them. A native
+`tta --print-shell atlas` observes windows but does not focus them. A native Umbriel or Niri
 plan calls the same `tta` executable with the selected backend, socket and ID,
 without re-running lookup or requiring `umbriel` or `niri` on PATH. Evaluate it
 while the executable and compositor instance are still the same; it is a
@@ -230,6 +231,11 @@ just as with a tmux plan. The optional Umbriel CLI adapter still emits an
 `umbriel msg window-focus` command. Native Umbriel requires the structured
 action IPC; select `umbriel-cli` explicitly if your server needs an older
 vendor client. A rejected native action is never retried via the vendor CLI.
+
+`tta --window-backend wayland atlas` uses the generic foreign-toplevel protocol
+and requests activation on the connection that listed the window. A selected
+Wayland handle cannot be exported: `--print-shell` reports that limitation
+instead of silently retargeting by title or printing a different tmux action.
 
 Use `--focus-window=false` to skip the shortcut once, or export `TTA_FOCUS_WINDOW=0`
 to turn it off by default. Explicit `--group` / `--group=false`, named or path
@@ -409,7 +415,7 @@ cargo install --path app/cli --locked --root ~/.local --force --no-default-featu
 The root is a virtual Cargo workspace; install from `app/cli`, not `.`. The
 explicit root installs to `~/.local/bin`; ensure that directory precedes any
 older system `tta` on your PATH, and run `rehash` in zsh if needed.
-Default features are `native`, `umbriel-native`, `scaffold-rekon`,
+Default features are `native`, `umbriel-native`, `wayland`, `scaffold-rekon`,
 `scaffold-rekon-native`, and `scaffold-by-default`. The CLI-only build above
 omits desktop and scaffold adapters; add their features explicitly if wanted.
 Use `--features niri` for typed Niri IPC (the `niri-ipc` dependency is
@@ -693,7 +699,7 @@ tta does not expand embedded `~`, variables, or argument strings.
 | `TTA_TMUX_CONFIG` | `--tmux-config` | Startup configuration passed with `-f` |
 | `TTA_TRACE` | `--trace` / `--trace=false` | JSON stderr diagnostics; `true`/`1` or `false`/`0`; default off |
 | `TTA_FOCUS_WINDOW` | `--focus-window[=true/false]` | Prefer an existing desktop window for local entry; `true`/`1` or `false`/`0`; default on |
-| `TTA_WINDOW_BACKEND` | `--window-backend` | `auto` (default) or a compiled desktop backend: `umbriel`, `niri`, `umbriel-cli` |
+| `TTA_WINDOW_BACKEND` | `--window-backend` | `auto` (default) or a compiled desktop backend: `umbriel`, `niri`, `umbriel-cli`, `wayland` |
 | `TTA_SCAFFOLD` | `--scaffold[=NAME]` / `--scaffold=false` | Generator name; `default`/`true`/`1` for default; `false`/`0`/`off`/`none` to disable |
 | `TTA_CONFIG` | — | Scaffold registry path; default XDG/HOME location |
 | `TTA_SATELLITE_PREFIX` | `--satellite-prefix` | Satellite decoration and alias recognition; default `_` |

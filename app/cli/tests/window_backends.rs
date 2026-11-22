@@ -41,6 +41,7 @@ fn window_backend_choices_reflect_the_build_without_desktop_lookup() {
         if cfg!(feature = "niri") { "niri\n" } else { "" },
         if cfg!(feature = "umbriel-native") { "umbriel\n" } else { "" },
         if cfg!(feature = "umbriel-cli") { "umbriel-cli\n" } else { "" },
+        if cfg!(feature = "wayland") { "wayland\n" } else { "" },
     ]
     .concat();
     assert_eq!(actual, expected);
