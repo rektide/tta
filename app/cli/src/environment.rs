@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use anyhow::{Result, anyhow, bail};
 use clap::ValueEnum;
 
-use crate::{Args, Backend};
+use crate::{Args, Backend, desktop};
 
 fn value(name: &str) -> Option<OsString> {
     std::env::var_os(name).filter(|value| !value.is_empty())
@@ -49,6 +49,15 @@ pub(crate) fn configure(mut args: Args) -> Result<Args> {
     }
     if args.focus_window.is_none() && args.completion_candidates.is_none() {
         args.focus_window = boolean("TTA_FOCUS_WINDOW")?;
+    }
+    if args.window_backend.is_none()
+        && args.completion_candidates.is_none()
+        && desktop::eligible(&args)
+        && let Some(value) = value("TTA_WINDOW_BACKEND")
+    {
+        let text = value.to_str().ok_or_else(|| anyhow!("TTA_WINDOW_BACKEND must be UTF-8"))?;
+        args.window_backend = Some(desktop::Backend::from_str(text, false)
+            .map_err(|error| anyhow!("TTA_WINDOW_BACKEND: {error}"))?);
     }
     configure_trace(&mut args)?;
     Ok(args)

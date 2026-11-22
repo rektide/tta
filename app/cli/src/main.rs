@@ -40,7 +40,7 @@ enum Backend {
 #[command(
     version,
     about,
-    after_help = "Plain local entry first tries to focus a matching Umbriel window.\nFor tmux entry, matching is case-sensitive and literal: exact session name, then workspace alias, then shortest substring.\nTies across distinct workspaces are ambiguous. Sessions take priority over directories.\nUse --group for an independent tmux view or --group=false to share window selection.\nExample: tta_plan=$(tta --print-shell project) && eval \"$tta_plan\""
+    after_help = "Plain local entry first tries to focus a matching desktop window.\nFor tmux entry, matching is case-sensitive and literal: exact session name, then workspace alias, then shortest substring.\nTies across distinct workspaces are ambiguous. Sessions take priority over directories.\nUse --group for an independent tmux view or --group=false to share window selection.\nExample: tta_plan=$(tta --print-shell project) && eval \"$tta_plan\""
 )]
 struct Args {
     /// Observe and launch on an SSH target; the target needs no installed tta
@@ -100,9 +100,12 @@ struct Args {
     /// Explicit scaffold registry path (on the target for --ssh)
     #[arg(long)]
     scaffold_config: Option<PathBuf>,
-    /// Prefer an existing Umbriel window for local entry [env: TTA_FOCUS_WINDOW; default: true]
+    /// Prefer an existing desktop window for local entry [env: TTA_FOCUS_WINDOW; default: true]
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     focus_window: Option<bool>,
+    /// Desktop window backend, independent of --backend [env: TTA_WINDOW_BACKEND; default: auto]
+    #[arg(long, value_enum)]
+    window_backend: Option<desktop::Backend>,
     /// Independent view (default): reuse an idle primary, otherwise create a satellite; --group=false shares window selection
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     group: Option<bool>,
@@ -144,6 +147,7 @@ struct Args {
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum CompletionCandidates {
     Backends,
+    WindowBackends,
     Projects,
     Sessions,
     SessionAliases,
@@ -234,6 +238,10 @@ fn session_backend(backend: Backend) -> read_local::SessionBackend {
 }
 
 fn main() -> Result<ExitCode> {
+    #[cfg(any(feature = "niri", feature = "umbriel-native"))]
+    if let Some(result) = desktop::native::run_plan() {
+        return result;
+    }
     let args = environment::configure(Args::parse())?;
     if args.trace.unwrap_or(false) {
         tracing_subscriber::fmt()
@@ -257,6 +265,15 @@ fn run(args: Args) -> Result<ExitCode> {
     if matches!(args.completion_candidates, Some(CompletionCandidates::Backends)) {
         print_candidates(
             Backend::value_variants()
+                .iter()
+                .map(|backend| backend.to_possible_value().unwrap().get_name().to_owned())
+                .collect(),
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    if matches!(args.completion_candidates, Some(CompletionCandidates::WindowBackends)) {
+        print_candidates(
+            desktop::Backend::value_variants()
                 .iter()
                 .map(|backend| backend.to_possible_value().unwrap().get_name().to_owned())
                 .collect(),

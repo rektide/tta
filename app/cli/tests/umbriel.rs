@@ -1,8 +1,11 @@
+#![cfg(feature = "umbriel-cli")]
+
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
 mod common;
 
-const WINDOWS: &str = r#"[{"id":"a","title":"atlas-tools","app_id":"kitty","active":false},{"id":"b","title":"atlas - editor","app_id":"kitty","active":false}]"#;
+const WINDOWS: &str =
+    r#"[{"id":"a","title":"atlas-tools","app_id":"kitty","active":false},{"id":"b","title":"atlas - editor","app_id":"kitty","active":false}]"#;
 
 fn fixture() -> (tempfile::TempDir, Command) {
     let temp = common::scratch_dir("tta-umbriel-");
@@ -33,10 +36,15 @@ esac
 }
 
 #[test]
-fn default_focus_shortcuts_tmux_and_preserves_action_status() {
+fn opted_in_cli_shortcuts_tmux_and_preserves_action_status() {
     for code in [0, 7] {
         let (temp, mut cmd) = fixture();
-        let output = cmd.env("FOCUS_STATUS", code.to_string()).arg("atla").output().unwrap();
+        let output = cmd
+            .env("TTA_WINDOW_BACKEND", "umbriel-cli")
+            .env("FOCUS_STATUS", code.to_string())
+            .arg("atla")
+            .output()
+            .unwrap();
         assert_eq!(output.status.code(), Some(code));
         assert_eq!(fs::read_to_string(temp.path().join("calls")).unwrap(), "query\nfocus b\n");
     }

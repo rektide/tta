@@ -74,6 +74,8 @@ check 'tta space' 'tta space\ project '
 check 'tta meta' 'tta meta\[x\]\* '
 check 'tta quote' "tta quote\\'project "
 check 'tta --roo' 'tta --root='
+check 'tta --window-b' 'tta --window-backend='
+check 'tta --window-backend=au' 'tta --window-backend=auto '
 check "tta --root '$fixture/override root' oth" "tta --root '$fixture/override root' other-project "
 check "tta --root='$fixture/override root' oth" "tta --root='$fixture/override root' other-project "
 # Repeated --root occurrences all reach the read-only inventory, in order, so

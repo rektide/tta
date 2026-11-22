@@ -7,7 +7,8 @@ local option
 
 _arguments -s -S -C \
   '*--root=[Ordered project root, repeatable]:project root:_directories' \
-  '--focus-window=-[Prefer an existing Umbriel window (default)]:enabled:(true false)' \
+  '--focus-window=-[Prefer an existing desktop window (default)]:enabled:(true false)' \
+  '--window-backend=[Desktop window backend]:backend:->window-backend' \
   '--group=-[Independent view (default); false shares selection]:enabled:(true false)' \
   '--satellite-prefix=[Satellite name prefix]:prefix:' \
   '--dir=[Initial directory for a new session]:initial directory:_directories' \
@@ -25,7 +26,11 @@ _arguments -s -S -C \
   '(-V --version)'{-V,--version}'[Show version]' \
   '1:session or project:->target' && ret=0
 
-if [[ $state == backend ]]; then
+if [[ $state == window-backend ]]; then
+  local -a backends
+  backends=( "${(@f)$(command tta --completion-candidates window-backends 2>/dev/null)}" )
+  _wanted window-backends expl 'compiled desktop backend' compadd -a backends && ret=0
+elif [[ $state == backend ]]; then
   local -a backends
   backends=( "${(@f)$(command tta --completion-candidates backends 2>/dev/null)}" )
   _wanted backends expl 'compiled lookup backend' compadd -a backends && ret=0

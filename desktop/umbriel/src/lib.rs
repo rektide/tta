@@ -1,55 +1,71 @@
-//! Desktop window backend using Umbriel's `windows --json` and `msg window-focus` CLI.
+//! Native local Umbriel IPC, using `umbriel-rs` for endpoint discovery,
+//! one-shot inventory, and the action codec.
 #![forbid(unsafe_code)]
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
-    env,
-    process::{Command, ExitStatus},
-    time::Duration,
+    io,
+    path::{Path, PathBuf},
 };
-use tta_capture::{self as capture, Limits};
-use tta_command::{Expression, Word};
+use tokio::runtime::Runtime;
 use tta_window::{Window, WindowBackend};
+use tta_window_ipc::{DEADLINE, FRAME_LIMIT};
+use umbriel_client::{Discovery, Endpoint, Options, endpoint::MissingConfiguration};
+use umbriel_protocol::{
+    codec,
+    envelope::Message,
+    request::{Query, Request},
+};
 
-pub struct Umbriel;
+pub struct Umbriel {
+    endpoint: Endpoint,
+    runtime: Runtime,
+}
 
 impl Umbriel {
-    /// Detect the current desktop without starting a subprocess.
-    pub fn detect() -> Option<Self> {
-        let set = |name| env::var_os(name).is_some_and(|v| !v.is_empty());
-        let desktop = set("WAYLAND_DISPLAY")
-            && env::var("XDG_CURRENT_DESKTOP").is_ok_and(|v| v.split(':').any(|d| d.eq_ignore_ascii_case("umbriel")));
-        (desktop || set("UMBRIEL_SOCKET")).then_some(Self)
+    pub fn from_env() -> Result<Self, Error> {
+        Self::at(Discovery::from_env().resolve()?)
+    }
+
+    /// Store the endpoint without connecting. Like the trait methods, this is
+    /// for synchronous use outside an existing async runtime.
+    pub fn new(socket: impl Into<PathBuf>) -> Result<Self, Error> {
+        Self::at(Endpoint::new(socket))
+    }
+
+    fn at(endpoint: Endpoint) -> Result<Self, Error> {
+        Ok(Self {
+            endpoint,
+            runtime: tta_window_ipc::runtime()?,
+        })
+    }
+
+    pub fn socket_path(&self) -> &Path {
+        self.endpoint.path()
     }
 }
 
-const PROGRAM: &str = "umbriel";
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub struct WindowId(String);
 
 impl WindowId {
+    pub fn new(id: String) -> Result<Self, Error> {
+        if id.is_empty() || id.contains('\0') {
+            return Err(Error::InvalidId);
+        }
+        Ok(Self(id))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
-
-    fn focus_args(&self) -> [&str; 3] {
-        ["msg", "window-focus", self.as_str()]
-    }
-
-    /// Umbriel IDs can also be handed off to another process on this compositor.
-    pub fn focus_plan(&self) -> Result<Expression, tta_command::Error> {
-        Ok(tta_command::Command::builder()
-            .program(Word::new(PROGRAM)?)
-            .args(self.focus_args().into_iter().map(Word::new).collect::<Result<Vec<_>, _>>()?)
-            .build()
-            .into())
-    }
 }
 
+// Projection of the stock `windows` response. `focused` is not `active`:
+// an inactive workspace can remember a locally focused window.
 #[derive(Deserialize)]
 struct Record {
-    id: WindowId,
+    id: String,
     title: String,
     app_id: String,
     active: bool,
@@ -57,16 +73,20 @@ struct Record {
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("cannot run umbriel: {0}")]
-    Io(#[from] std::io::Error),
-    #[error("Umbriel inventory unavailable ({0:?}, {1:?})")]
-    Inventory(Option<ExitStatus>, capture::Stop),
-    #[error("invalid Umbriel window inventory: {0}")]
-    Decode(#[from] serde_json::Error),
-    #[error("Umbriel returned an invalid window ID")]
+    #[error(transparent)]
+    MissingSocket(#[from] MissingConfiguration),
+    #[error("Umbriel IPC: {0}")]
+    Io(#[from] io::Error),
+    #[error("Umbriel inventory: {0}")]
+    Inventory(#[from] umbriel_client::Error),
+    #[error("invalid Umbriel window ID")]
     InvalidId,
-    #[error("umbriel window-focus: {0}")]
-    Focus(ExitStatus),
+    #[error("cannot encode Umbriel window-focus: {0}")]
+    Encode(#[from] codec::EncodeError),
+    #[error("unexpected Umbriel window-focus reply (expected a null acknowledgment): {0}")]
+    Ack(String),
+    #[error("Umbriel rejected window-focus: {0}")]
+    Rejected(String),
 }
 
 impl WindowBackend for Umbriel {
@@ -74,23 +94,16 @@ impl WindowBackend for Umbriel {
     type Error = Error;
 
     fn windows(&mut self) -> Result<Vec<Window<WindowId>>, Error> {
-        let limits = Limits {
-            timeout: Duration::from_millis(750),
-            per_stream: 1024 * 1024,
-            ..Limits::default()
+        let options = Options {
+            connect_timeout: DEADLINE,
+            request_timeout: DEADLINE,
+            frame_limit: FRAME_LIMIT,
         };
-        let out = capture::run(Command::new(PROGRAM).args(["windows", "--json"]), limits)?;
-        if !out.success() {
-            return Err(Error::Inventory(out.status, out.stop));
-        }
-        serde_json::from_slice::<Vec<Record>>(&out.stdout)?
-            .into_iter()
+        let rows: Vec<Record> = self.runtime.block_on(self.endpoint.query(Request::Query(Query::Windows), &options))?;
+        rows.into_iter()
             .map(|row| {
-                if row.id.0.is_empty() || row.id.0.contains('\0') {
-                    return Err(Error::InvalidId);
-                }
                 Ok(Window {
-                    handle: row.id,
+                    handle: WindowId::new(row.id)?,
                     title: row.title,
                     app_id: row.app_id,
                     active: row.active,
@@ -99,11 +112,31 @@ impl WindowBackend for Umbriel {
             .collect()
     }
 
-    fn activate(&mut self, handle: &WindowId) -> Result<(), Error> {
-        let status = Command::new(PROGRAM).args(handle.focus_args()).status()?;
-        if !status.success() {
-            return Err(Error::Focus(status));
+    fn activate(&mut self, id: &WindowId) -> Result<(), Error> {
+        // The sibling client's typed action request currently covers sizing,
+        // not focus. Use its codec with the stock structured action instead of
+        // the old text `msg` protocol. Do not retry in either format.
+        #[derive(Serialize)]
+        struct Focus<'a> {
+            cmd: &'static str,
+            action: &'static str,
+            window: &'a str,
         }
-        Ok(())
+        let mut request = Vec::new();
+        codec::encode(
+            &Focus {
+                cmd: "action",
+                action: "window-focus",
+                window: id.as_str(),
+            },
+            &mut request,
+        )?;
+        let reply = tta_window_ipc::exchange(&self.runtime, self.socket_path(), &request)?;
+        match Message::decode(&reply) {
+            Ok(Message::Ok(payload)) if payload.as_raw_str() == "null" => Ok(()),
+            Ok(Message::Err(error)) => Err(Error::Rejected(error.into_owned())),
+            Ok(_) => Err(Error::Ack("unexpected envelope or payload".into())),
+            Err(error) => Err(Error::Ack(error.to_string())),
+        }
     }
 }

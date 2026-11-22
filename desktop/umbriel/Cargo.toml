@@ -1,6 +1,6 @@
 [package]
 name = "tta-window-umbriel"
-description = "Umbriel CLI adapter for desktop window lookup and activation"
+description = "Native Umbriel desktop window lookup and activation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,9 @@ repository.workspace = true
 
 [dependencies]
 serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
-tta-capture.workspace = true
-tta-command.workspace = true
+tokio.workspace = true
 tta-window.workspace = true
+tta-window-ipc.workspace = true
+umbriel-client = { path = "../../../umbriel-rs/crates/umbriel-client", version = "0.1.0" }
+umbriel-protocol = { path = "../../../umbriel-rs/crates/umbriel-protocol", version = "0.1.0" }

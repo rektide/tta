@@ -8,6 +8,8 @@ author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-19
 updated: { at: 2026-11-22, by: "model:openai/gpt-6.2-astra" }
 sources:
+  - resource: "opencode://ses_dfabbe3ceffe5gBH7tkP31gd52"
+    title: Add native Umbriel and Niri window lookup, explicit backend selection, and vendor-free native shell handoff
   - resource: "opencode://ses_dfaf39c52ffe3nlytW506YSrsy"
     title: Add default desktop focus, fix active-terminal self-matching, and extract the window interface and Umbriel backend
   - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
@@ -93,8 +95,8 @@ sources:
 **Enter a project. Resume its work. Open another view without starting over.**
 
 tta brings project discovery, persistent tmux workspaces, and project creation
-into one command. On Umbriel, give it a name or fragment and it first tries
-to take you to the corresponding desktop window. Otherwise it finds a running session,
+into one command. With a supported desktop, give it a name or fragment and it
+first tries to take you to the corresponding window. Otherwise it finds a running session,
 opens a project directory in a new session, or scaffolds a fresh project with
 your configured generator.
 
@@ -194,21 +196,45 @@ the decisions and evidence.
 
 ## Return to a desktop window
 
-On Umbriel, `tta atlas` focuses an existing window such as `atlas - editor`
-without creating or attaching a tmux session. The CLI compares the fragment
+On a supported desktop, `tta atlas` requests focus for an existing window such
+as `atlas - editor` without creating or attaching a tmux session. The CLI compares the fragment
 literally and case-sensitively against the title, the part before the first
 ` - `, and the application ID. It excludes the active window: the shell may
-temporarily title it `tta atlas` while the command runs. The shortest matching field wins, so an exact
-`atlas` beats `atlas-tools`. If several windows tie, none matches, or the
-Umbriel inventory is unavailable, tta continues with normal tmux entry.
-Once a window is selected, a focus error is reported without creating a session.
+temporarily title it `tta atlas` while the command runs. The shortest matching
+field wins, so an exact `atlas` beats `atlas-tools`.
 
-`tta --print-shell atlas` previews the focus command by window ID. Use
-`--focus-window=false` to skip the shortcut once, or export `TTA_FOCUS_WINDOW=0`
+`--window-backend` (or `TTA_WINDOW_BACKEND`, if the flag is omitted) is
+independent of the tmux `--backend` setting. `auto` is the default and only
+considers compiled backends with a matching environment hint, in this order:
+
+| Backend value | Cargo feature | Auto hint |
+| --- | --- | --- |
+| `umbriel` | `umbriel-native` (default) | `UMBRIEL_SOCKET`, or a Wayland display and runtime directory with `Umbriel` in `XDG_CURRENT_DESKTOP` |
+| `niri` | `niri` (opt-in) | `NIRI_SOCKET` |
+| `umbriel-cli` | `umbriel-cli` (opt-in; requires `umbriel` on PATH) | Same hint as native Umbriel |
+
+Auto tries the next hinted backend only when inventory is unavailable. A
+successful inventory with no unique match (including a tie or an empty list)
+goes straight to tmux. An explicit backend bypasses auto detection but still
+needs a usable endpoint; if its inventory is unavailable, tta goes straight to
+tmux. Once a window is selected, tta requests focus at most once and reports
+failure without trying another backend or entering tmux. An acknowledgment is
+not independent confirmation that keyboard focus changed.
+
+`tta --print-shell atlas` observes windows but does not focus them. A native
+plan calls the same `tta` executable with the selected backend, socket and ID,
+without re-running lookup or requiring `umbriel` or `niri` on PATH. Evaluate it
+while the executable and compositor instance are still the same; it is a
+snapshot, not a fresh lookup. `--exec-shell` replaces the evaluating shell,
+just as with a tmux plan. The optional Umbriel CLI adapter still emits an
+`umbriel msg window-focus` command. Native Umbriel requires the structured
+action IPC; select `umbriel-cli` explicitly if your server needs an older
+vendor client. A rejected native action is never retried via the vendor CLI.
+
+Use `--focus-window=false` to skip the shortcut once, or export `TTA_FOCUS_WINDOW=0`
 to turn it off by default. Explicit `--group` / `--group=false`, named or path
 tmux socket overrides, qualified `@N/name` selectors, SSH and completion skip
-desktop lookup. The shortcut uses `umbriel` on PATH when `UMBRIEL_SOCKET` is set
-or the current Wayland desktop identifies itself as Umbriel.
+desktop lookup.
 
 ## How we use tmux
 
@@ -365,6 +391,10 @@ also exercised against the current system tmux **3.8**.
 This development workspace has a path dependency on `../tmux-interface-control`
 (package `tmax` 0.8.0). The pure launcher uses `operations`; only the optional
 runner's `native` feature enables `client`. Keep that sibling checkout available.
+The native Umbriel adapter also resolves `umbriel-client` and `umbriel-protocol`
+from the sibling [`../umbriel-rs`](https://github.com/rektide/umbriel-rs)
+checkout. Cargo resolves workspace path dependencies even when a feature is
+off; a build without desktop features does not compile or link those adapters.
 
 ```sh
 cargo install --path app/cli --locked --root ~/.local --force
@@ -377,9 +407,12 @@ cargo install --path app/cli --locked --root ~/.local --force --no-default-featu
 The root is a virtual Cargo workspace; install from `app/cli`, not `.`. The
 explicit root installs to `~/.local/bin`; ensure that directory precedes any
 older system `tta` on your PATH, and run `rehash` in zsh if needed.
-Default features are `native`, `scaffold-rekon`, `scaffold-rekon-native`, and
-`scaffold-by-default`. A CLI-only build above omits the scaffold adapters;
-add their features explicitly if wanted. With both backends built, choose
+Default features are `native`, `umbriel-native`, `scaffold-rekon`,
+`scaffold-rekon-native`, and `scaffold-by-default`. The CLI-only build above
+omits desktop and scaffold adapters; add their features explicitly if wanted.
+Use `--features niri` for typed Niri IPC (the `niri-ipc` dependency is
+GPL-3.0-or-later), or `--features umbriel-cli` for the vendor CLI adapter.
+With both tmux backends built, choose
 `--backend native` or `--backend cli` (also `TTA_BACKEND`). Native is the default
 when compiled; the selection covers discovery and eligible direct launch work.
 
@@ -657,7 +690,8 @@ tta does not expand embedded `~`, variables, or argument strings.
 | `TTA_TMUX` | `--tmux` | Client executable, default `tmux` on PATH |
 | `TTA_TMUX_CONFIG` | `--tmux-config` | Startup configuration passed with `-f` |
 | `TTA_TRACE` | `--trace` / `--trace=false` | JSON stderr diagnostics; `true`/`1` or `false`/`0`; default off |
-| `TTA_FOCUS_WINDOW` | `--focus-window[=true/false]` | Prefer an existing Umbriel window for local entry; `true`/`1` or `false`/`0`; default on |
+| `TTA_FOCUS_WINDOW` | `--focus-window[=true/false]` | Prefer an existing desktop window for local entry; `true`/`1` or `false`/`0`; default on |
+| `TTA_WINDOW_BACKEND` | `--window-backend` | `auto` (default) or a compiled desktop backend: `umbriel`, `niri`, `umbriel-cli` |
 | `TTA_SCAFFOLD` | `--scaffold[=NAME]` / `--scaffold=false` | Generator name; `default`/`true`/`1` for default; `false`/`0`/`off`/`none` to disable |
 | `TTA_CONFIG` | — | Scaffold registry path; default XDG/HOME location |
 | `TTA_SATELLITE_PREFIX` | `--satellite-prefix` | Satellite decoration and alias recognition; default `_` |
@@ -808,9 +842,9 @@ tta_plan=$(tta --print-shell myproject) && eval "$tta_plan"
 
 | Mode | Calling shell's cwd | Terminal handoff |
 | --- | --- | --- |
-| Direct `tta` | Unchanged | tta is replaced by the final tmux client |
+| Direct `tta` | Unchanged | tta is replaced by the final tmux client on tmux entry |
 | Evaluate `--print-shell` | New-project plans change it | Evaluating shell survives |
-| Evaluate `--print-shell --exec-shell` | New-project plans change it | Evaluating shell is replaced by the final tmux client |
+| Evaluate `--print-shell --exec-shell` | New-project plans change it | Evaluating shell is replaced by the final tmux client or desktop focus command |
 
 Stdout contains only the complete expression; diagnostics use stderr. The
 guarded assignment matters: `eval "$(tta ...)"` alone can hide lookup failure.
@@ -830,8 +864,9 @@ the same protocol drives local CLI runs, SSH targets and embedded consumers.
 | [`tta-launcher::target`](session/launcher/src/target.rs) | Pure target shell-carrier construction (`TargetSetup`) and worker-free probe codecs |
 | [`tta-command`](shell/command/src/lib.rs) | Pure literal argv/environment/cwd/file-write/sequence expressions and POSIX rendering |
 | [`tta-window`](desktop/window/src/lib.rs) | Dependency-free `WindowBackend` interface for listing and activating desktop windows; shared literal matcher over title, project title prefix and app ID. Each backend owns its handle type, which can be a live protocol object. |
-| [`tta-window-umbriel`](desktop/umbriel/src/lib.rs) | Implements `WindowBackend` using `umbriel windows --json` and `umbriel msg window-focus ID`. Umbriel IDs can also render as shell plans; neither desktop crate requires tmux. |
-| [`tta-capture`](shell/capture/src/lib.rs) | Bounded subprocess reads used by both the Umbriel adapter and the session runner. |
+| [`tta-window-umbriel`](desktop/umbriel/src/lib.rs) / [`tta-window-niri`](desktop/niri/src/lib.rs) | Native `WindowBackend` implementations using compositor-local Unix sockets; no vendor executables or tmux. |
+| [`tta-window-umbriel-cli`](desktop/umbriel-cli/src/lib.rs) | Optional `WindowBackend` implementation using `umbriel windows --json` and `umbriel msg window-focus ID`. |
+| [`tta-capture`](shell/capture/src/lib.rs) | Bounded subprocess reads used by both the Umbriel CLI adapter and the session runner. |
 | [`tta-runner`](session/runner/src/lib.rs) | Local/SSH read interpreters (`observe`), one thin shared read driver, bounded process capture, and effect executors (`execute`) that interpret exactly the dispatched effect |
 | [`tta-scaffold-rekon`](scaffold/rekon/src/lib.rs) / [`tta-scaffold-rekon-native`](scaffold/rekon-native/src/lib.rs) | Feature-gated adapters returning command expressions |
 | [`tta`](app/cli/src/main.rs) | CLI/environment policy, tracing and terminal handoff |

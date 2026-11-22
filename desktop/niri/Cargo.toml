@@ -1,0 +1,15 @@
+[package]
+name = "tta-window-niri"
+description = "Typed native Niri desktop window lookup and activation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+niri-ipc = "26.4.0"
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tta-window.workspace = true
+tta-window-ipc.workspace = true

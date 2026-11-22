@@ -1,5 +1,5 @@
 [workspace]
-members = ["shell/command", "shell/capture", "desktop/window", "desktop/umbriel", "scaffold/rekon", "scaffold/rekon-native", "session/launcher", "session/runner", "app/cli", "verification/driver", "verification/core", "verification/probes"]
+members = ["shell/command", "shell/capture", "desktop/window", "desktop/ipc", "desktop/niri", "desktop/umbriel", "desktop/umbriel-cli", "scaffold/rekon", "scaffold/rekon-native", "session/launcher", "session/runner", "app/cli", "verification/driver", "verification/core", "verification/probes"]
 resolver = "3"
 
 [workspace.package]
@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 thiserror = "2"
+tokio = { version = "1.48", features = ["io-util", "net", "rt", "time"] }
 toml = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
@@ -25,7 +26,10 @@ tmax = { path = "../tmux-interface-control", version = "=0.8.0", default-feature
 tta-command = { path = "shell/command", version = "=0.10.0" }
 tta-capture = { path = "shell/capture", version = "=0.10.0" }
 tta-window = { path = "desktop/window", version = "=0.10.0" }
+tta-window-ipc = { path = "desktop/ipc", version = "=0.10.0" }
+tta-window-niri = { path = "desktop/niri", version = "=0.10.0" }
 tta-window-umbriel = { path = "desktop/umbriel", version = "=0.10.0" }
+tta-window-umbriel-cli = { path = "desktop/umbriel-cli", version = "=0.10.0" }
 tta-launcher = { path = "session/launcher", version = "=0.10.0", default-features = false }
 tta-runner = { path = "session/runner", version = "=0.10.0", default-features = false }
 tta-scaffold-rekon = { path = "scaffold/rekon", version = "=0.10.0" }
