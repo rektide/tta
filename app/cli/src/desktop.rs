@@ -21,42 +21,24 @@ pub(super) enum Backend {
 
 #[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
 impl Backend {
-    const AUTO_ORDER: &[Self] = &[
-        #[cfg(feature = "umbriel-native")]
-        Self::Umbriel,
-        #[cfg(feature = "niri")]
-        Self::Niri,
-        #[cfg(feature = "umbriel-cli")]
-        Self::UmbrielCli,
-        #[cfg(feature = "wayland")]
-        Self::Wayland,
-    ];
-
-    fn hinted(self) -> bool {
+    fn kind(self) -> Option<window_activation::discovery::BackendKind> {
+        use window_activation::discovery::BackendKind;
         match self {
             #[cfg(feature = "umbriel-native")]
-            Self::Umbriel => umbriel_hint(),
+            Self::Umbriel => Some(BackendKind::Umbriel),
             #[cfg(feature = "niri")]
-            Self::Niri => set(window_activation::niri::SOCKET_PATH_ENV),
+            Self::Niri => Some(BackendKind::Niri),
             #[cfg(feature = "umbriel-cli")]
-            Self::UmbrielCli => umbriel_hint(),
+            Self::UmbrielCli => Some(BackendKind::UmbrielCli),
             #[cfg(feature = "wayland")]
-            Self::Wayland => set("WAYLAND_DISPLAY"),
-            Self::Auto => false,
+            Self::Wayland => Some(BackendKind::Wayland),
+            Self::Auto => None,
         }
     }
 }
 
 fn set(name: &str) -> bool {
     env::var_os(name).is_some_and(|v| !v.is_empty())
-}
-
-#[cfg(any(feature = "umbriel-native", feature = "umbriel-cli"))]
-fn umbriel_hint() -> bool {
-    set("UMBRIEL_SOCKET")
-        || set("XDG_RUNTIME_DIR")
-            && set("WAYLAND_DISPLAY")
-            && env::var("XDG_CURRENT_DESKTOP").is_ok_and(|value| value.split(':').any(|desktop| desktop.eq_ignore_ascii_case("umbriel")))
 }
 
 pub(super) fn eligible(args: &Args) -> bool {
@@ -83,29 +65,23 @@ pub(super) fn try_focus(args: &Args) -> Result<Option<ExitCode>> {
     }
     let selector = args.argument.as_deref().expect("eligible entry has a selector");
     let choice = args.window_backend.unwrap_or_default();
-    let candidates = if choice == Backend::Auto {
-        Backend::AUTO_ORDER
-    } else {
-        std::slice::from_ref(&choice)
+    let probe = |kind: window_activation::discovery::BackendKind| match kind.probe() {
+        Ok(found) => Some(found),
+        Err(error) => {
+            tracing::info!(event = "window.lookup.unavailable", backend = ?kind, %error);
+            None
+        }
     };
-    for &candidate in candidates {
-        if choice == Backend::Auto && !candidate.hinted() {
-            continue;
-        }
-        match implementations::probe(candidate, args, selector)? {
-            Probe::Unavailable => continue,
-            Probe::Miss => break,
-            Probe::Selected(status) => return Ok(Some(status)),
-        }
+    let found = match choice.kind() {
+        Some(kind) => probe(kind),
+        None => window_activation::discovery::candidates()
+            .filter(|kind| Backend::value_variants().iter().any(|option| option.kind() == Some(*kind)))
+            .find_map(probe),
+    };
+    match found {
+        Some(found) => implementations::select(found, args, selector),
+        None => Ok(None),
     }
-    Ok(None)
-}
-
-#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
-enum Probe {
-    Unavailable,
-    Miss,
-    Selected(ExitCode),
 }
 
 #[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
@@ -118,33 +94,34 @@ mod implementations {
     use super::*;
     use tta_command::{Expression, Handoff};
     use window_activation::WindowBackend;
+    use window_activation::discovery::{Detected, Inventory};
 
-    pub(super) fn probe(choice: Backend, args: &Args, selector: &str) -> Result<Probe> {
-        match choice {
+    pub(super) fn select(found: Detected, args: &Args, selector: &str) -> Result<Option<ExitCode>> {
+        match found {
             #[cfg(feature = "umbriel-native")]
-            Backend::Umbriel => attempt(
-                choice,
+            Detected::Umbriel(inventory) => attempt(
+                Backend::Umbriel,
                 args,
                 selector,
-                window_activation::umbriel::Umbriel::from_env(),
-                |backend, id| super::native::plan(choice, backend.socket_path(), id.as_str()),
+                inventory,
+                |backend, id| super::native::plan(Backend::Umbriel, backend.socket_path(), id.as_str()),
                 native_status,
             ),
             #[cfg(feature = "niri")]
-            Backend::Niri => attempt(
-                choice,
+            Detected::Niri(inventory) => attempt(
+                Backend::Niri,
                 args,
                 selector,
-                window_activation::niri::Niri::from_env(),
-                |backend, id| super::native::plan(choice, backend.socket_path(), id.to_string()),
+                inventory,
+                |backend, id| super::native::plan(Backend::Niri, backend.socket_path(), id.to_string()),
                 native_status,
             ),
             #[cfg(feature = "umbriel-cli")]
-            Backend::UmbrielCli => attempt(
-                choice,
+            Detected::UmbrielCli(inventory) => attempt(
+                Backend::UmbrielCli,
                 args,
                 selector,
-                Ok(window_activation::umbriel_cli::Umbriel),
+                inventory,
                 |_, id| {
                     use tta_command::{Command, Word};
                     Ok(Command::builder()
@@ -156,11 +133,11 @@ mod implementations {
                 cli_status,
             ),
             #[cfg(feature = "wayland")]
-            Backend::Wayland => attempt(
-                choice,
+            Detected::Wayland(inventory) => attempt(
+                Backend::Wayland,
                 args,
                 selector,
-                window_activation::wayland::Wayland::from_env(),
+                inventory,
                 |_, _| {
                     anyhow::bail!(
                         "cannot export a live Wayland window handle; run tta directly to focus it or use --focus-window=false for a tmux plan"
@@ -168,7 +145,8 @@ mod implementations {
                 },
                 native_status,
             ),
-            Backend::Auto => unreachable!("auto is expanded into concrete candidates"),
+            #[allow(unreachable_patterns)]
+            _ => unreachable!("discovery only probes backends enabled in this CLI"),
         }
     }
 
@@ -176,24 +154,16 @@ mod implementations {
         choice: Backend,
         args: &Args,
         selector: &str,
-        backend: Result<B, B::Error>,
+        Inventory { windows, mut backend }: Inventory<B>,
         plan: impl FnOnce(&B, &B::Handle) -> Result<Expression>,
         status: impl FnOnce(Result<(), B::Error>) -> Result<ExitCode>,
-    ) -> Result<Probe>
+    ) -> Result<Option<ExitCode>>
     where
         B::Handle: std::fmt::Debug,
         B::Error: std::fmt::Display,
     {
-        let observed = backend.and_then(|mut backend| Ok((backend.windows()?, backend)));
-        let (windows, mut backend) = match observed {
-            Ok(observed) => observed,
-            Err(error) => {
-                tracing::info!(event = "window.lookup.unavailable", backend = ?choice, %error);
-                return Ok(Probe::Unavailable);
-            }
-        };
         let Some(window) = unique_match(&windows, selector) else {
-            return Ok(Probe::Miss);
+            return Ok(None);
         };
         tracing::info!(event = "window.selected", backend = ?choice, id = ?window.handle);
         // A selected window terminates routing, even if rendering fails or an
@@ -205,7 +175,7 @@ mod implementations {
         } else {
             status(backend.activate(&window.handle))?
         };
-        Ok(Probe::Selected(result))
+        Ok(Some(result))
     }
 
     #[cfg(any(feature = "niri", feature = "umbriel-native", feature = "wayland"))]
