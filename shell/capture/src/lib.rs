@@ -1,5 +1,6 @@
 //! Bounded, complete-EOF process acquisition. Each child gets its own process
 //! group; deadline/cap cleanup never addresses a caller's group or a server.
+#![forbid(unsafe_code)]
 use std::io::{self, Read};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};

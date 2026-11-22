@@ -805,6 +805,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "tta-capture"
+version = "0.10.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+]
+
+[[package]]
 name = "tta-command"
 version = "0.10.0"
 dependencies = [
@@ -869,6 +877,7 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-mock",
+ "tta-capture",
  "tta-command",
  "tta-launcher",
  "tta-scaffold-rekon-native",
