@@ -9,7 +9,7 @@ date: 2026-10-19
 updated: { at: 2026-11-22, by: "model:openai/gpt-6.2-astra" }
 sources:
   - resource: "opencode://ses_dfaf39c52ffe3nlytW506YSrsy"
-    title: Add default Umbriel window focus before local tmux entry
+    title: Add default desktop focus, fix active-terminal self-matching, and extract the window interface and Umbriel backend
   - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
     title: Reuse an unattached primary at fresh binding; verify occupancy-aware independent entry across native and CLI execution and shell plans
   - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
@@ -829,6 +829,9 @@ the same protocol drives local CLI runs, SSH targets and embedded consumers.
 | [`tta-launcher::scaffold`](session/launcher/src/scaffold.rs) | Registry parsing, generator choice, and adapters split into validation → requirements → destination contract → materialization |
 | [`tta-launcher::target`](session/launcher/src/target.rs) | Pure target shell-carrier construction (`TargetSetup`) and worker-free probe codecs |
 | [`tta-command`](shell/command/src/lib.rs) | Pure literal argv/environment/cwd/file-write/sequence expressions and POSIX rendering |
+| [`tta-window`](desktop/window/src/lib.rs) | Dependency-free `WindowBackend` interface for listing and activating desktop windows; shared literal matcher over title, project title prefix and app ID. Each backend owns its handle type, which can be a live protocol object. |
+| [`tta-window-umbriel`](desktop/umbriel/src/lib.rs) | Implements `WindowBackend` using `umbriel windows --json` and `umbriel msg window-focus ID`. Umbriel IDs can also render as shell plans; neither desktop crate requires tmux. |
+| [`tta-capture`](shell/capture/src/lib.rs) | Bounded subprocess reads used by both the Umbriel adapter and the session runner. |
 | [`tta-runner`](session/runner/src/lib.rs) | Local/SSH read interpreters (`observe`), one thin shared read driver, bounded process capture, and effect executors (`execute`) that interpret exactly the dispatched effect |
 | [`tta-scaffold-rekon`](scaffold/rekon/src/lib.rs) / [`tta-scaffold-rekon-native`](scaffold/rekon-native/src/lib.rs) | Feature-gated adapters returning command expressions |
 | [`tta`](app/cli/src/main.rs) | CLI/environment policy, tracing and terminal handoff |

@@ -24,7 +24,7 @@ use tta_runner::execute::local as execute_local;
 use tta_runner::observe::{self, local as read_local};
 
 mod environment;
-mod umbriel;
+mod desktop;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 enum Backend {
@@ -266,13 +266,8 @@ fn run(args: Args) -> Result<ExitCode> {
     if args.completion_candidates.is_some() {
         return run_completion(args);
     }
-    if let Some(plan) = umbriel::focus_plan(&args)? {
-        if args.print_shell {
-            println!("{}", plan.shell(if args.exec_shell { Handoff::Exec } else { Handoff::Run })?);
-        } else {
-            tta_runner::command::execute(&plan, Handoff::Exec).context("could not focus Umbriel window")?;
-        }
-        return Ok(ExitCode::SUCCESS);
+    if let Some(status) = desktop::try_focus(&args)? {
+        return Ok(status);
     }
     let backend = args.backend.unwrap_or_default();
     let mut attempt = EntryAttempt::acquire(context::Acquisition {
