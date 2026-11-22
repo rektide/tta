@@ -6,8 +6,10 @@ resource: /README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-19
-updated: { at: 2026-11-16, by: "model:openai/gpt-6.1-sol#high" }
+updated: { at: 2026-11-22, by: "model:openai/gpt-6.2-astra" }
 sources:
+  - resource: "opencode://ses_dfaf39c52ffe3nlytW506YSrsy"
+    title: Add default Umbriel window focus before local tmux entry
   - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
     title: Reuse an unattached primary at fresh binding; verify occupancy-aware independent entry across native and CLI execution and shell plans
   - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
@@ -91,18 +93,19 @@ sources:
 **Enter a project. Resume its work. Open another view without starting over.**
 
 tta brings project discovery, persistent tmux workspaces, and project creation
-into one command. Give it a name or a fragment: it finds a running session,
+into one command. On Umbriel, give it a name or fragment and it first tries
+to take you to the corresponding desktop window. Otherwise it finds a running session,
 opens a project directory in a new session, or scaffolds a fresh project with
 your configured generator.
 
-Its tmux trick is **shared work with independent window selection**. Run plain
-tta from another terminal and navigate the same running windows
+Its tmux trick is **shared work with independent window selection**. Run
+`tta --group` from another terminal and navigate the same running windows
 without moving the first terminal to a different window. Detach when you're
 done; tmux keeps the work alive.
 
 ```sh
-tta myproject                            # resume it, or start it from ~/src
-tta myproject                            # in another terminal: independent view, same work
+tta myproject                            # focus its window, resume it, or start it from ~/src
+tta --group myproject                    # in another terminal: independent view, same work
 tta --group=false myproject              # intentionally share window selection
 tta --ssh work myproject                 # target needs tmux, not installed tta
 tta myproject -- nvim 'file with spaces'  # start nvim only if creating a session
@@ -189,6 +192,23 @@ with physical-directory provenance and qualified selectors. The
 and [integration checkpoint](design/entry/project-roots1.glm53max.md) record
 the decisions and evidence.
 
+## Return to a desktop window
+
+On Umbriel, `tta atlas` focuses an existing window such as `atlas - editor`
+without creating or attaching a tmux session. The CLI compares the fragment
+literally and case-sensitively against the title, the part before the first
+` - `, and the application ID. The shortest matching field wins, so an exact
+`atlas` beats `atlas-tools`. If several windows tie, none matches, or the
+Umbriel inventory is unavailable, tta continues with normal tmux entry.
+Once a window is selected, a focus error is reported without creating a session.
+
+`tta --print-shell atlas` previews the focus command by window ID. Use
+`--focus-window=false` to skip the shortcut once, or export `TTA_FOCUS_WINDOW=0`
+to turn it off by default. Explicit `--group` / `--group=false`, named or path
+tmux socket overrides, qualified `@N/name` selectors, SSH and completion skip
+desktop lookup. The shortcut uses `umbriel` on PATH when `UMBRIEL_SOCKET` is set
+or the current Wayland desktop identifies itself as Umbriel.
+
 ## How we use tmux
 
 A terminal is a **client**. A tmux **session** holds a collection of windows and
@@ -196,7 +216,7 @@ a current-window selection. Each **window** contains panes and their running
 processes. A **session group** lets several sessions share the same windows
 while retaining their own current-window selection.
 
-That distinction gives two entry modes:
+When entry reaches tmux, that distinction gives two entry modes:
 
 - **`tta myproject`**, inside or outside tmux, reuses the primary session when
   it has no attached clients. If it is occupied, tta creates a satellite session
@@ -523,7 +543,8 @@ Work anchor: `tta-zsh-completion`.
 
 ## How a fragment becomes an action
 
-**Sessions first. Exact raw name, then exact workspace alias, then shortest substring.**
+After the [desktop window shortcut](#return-to-a-desktop-window), tmux matching is
+**sessions first: exact raw name, then exact workspace alias, then shortest substring.**
 
 ```mermaid
 flowchart TD
@@ -635,6 +656,7 @@ tta does not expand embedded `~`, variables, or argument strings.
 | `TTA_TMUX` | `--tmux` | Client executable, default `tmux` on PATH |
 | `TTA_TMUX_CONFIG` | `--tmux-config` | Startup configuration passed with `-f` |
 | `TTA_TRACE` | `--trace` / `--trace=false` | JSON stderr diagnostics; `true`/`1` or `false`/`0`; default off |
+| `TTA_FOCUS_WINDOW` | `--focus-window[=true/false]` | Prefer an existing Umbriel window for local entry; `true`/`1` or `false`/`0`; default on |
 | `TTA_SCAFFOLD` | `--scaffold[=NAME]` / `--scaffold=false` | Generator name; `default`/`true`/`1` for default; `false`/`0`/`off`/`none` to disable |
 | `TTA_CONFIG` | — | Scaffold registry path; default XDG/HOME location |
 | `TTA_SATELLITE_PREFIX` | `--satellite-prefix` | Satellite decoration and alias recognition; default `_` |
