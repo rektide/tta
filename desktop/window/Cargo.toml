@@ -1,7 +1,0 @@
-[package]
-name = "tta-window"
-description = "Compositor-neutral desktop window selection and activation interface"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-repository.workspace = true

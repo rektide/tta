@@ -391,7 +391,9 @@ also exercised against the current system tmux **3.8**.
 This development workspace has a path dependency on `../tmux-interface-control`
 (package `tmax` 0.8.0). The pure launcher uses `operations`; only the optional
 runner's `native` feature enables `client`. Keep that sibling checkout available.
-The native Umbriel adapter also resolves `umbriel-client` and `umbriel-protocol`
+Keep the sibling [window-activation](file:///home/rektide/src/window-activation/README.md)
+checkout alongside tta for the desktop backends and shared subprocess capture.
+Its native Umbriel adapter resolves `umbriel-client` and `umbriel-protocol`
 from the sibling [`../umbriel-rs`](https://github.com/rektide/umbriel-rs)
 checkout. Cargo resolves workspace path dependencies even when a feature is
 off; a build without desktop features does not compile or link those adapters.
@@ -863,10 +865,8 @@ the same protocol drives local CLI runs, SSH targets and embedded consumers.
 | [`tta-launcher::scaffold`](session/launcher/src/scaffold.rs) | Registry parsing, generator choice, and adapters split into validation → requirements → destination contract → materialization |
 | [`tta-launcher::target`](session/launcher/src/target.rs) | Pure target shell-carrier construction (`TargetSetup`) and worker-free probe codecs |
 | [`tta-command`](shell/command/src/lib.rs) | Pure literal argv/environment/cwd/file-write/sequence expressions and POSIX rendering |
-| [`tta-window`](desktop/window/src/lib.rs) | Dependency-free `WindowBackend` interface for listing and activating desktop windows; shared literal matcher over title, project title prefix and app ID. Each backend owns its handle type, which can be a live protocol object. |
-| [`tta-window-umbriel`](desktop/umbriel/src/lib.rs) / [`tta-window-niri`](desktop/niri/src/lib.rs) | Native `WindowBackend` implementations using compositor-local Unix sockets; no vendor executables or tmux. |
-| [`tta-window-umbriel-cli`](desktop/umbriel-cli/src/lib.rs) | Optional `WindowBackend` implementation using `umbriel windows --json` and `umbriel msg window-focus ID`. |
-| [`tta-capture`](shell/capture/src/lib.rs) | Bounded subprocess reads used by both the Umbriel CLI adapter and the session runner. |
+| [window-activation](file:///home/rektide/src/window-activation/README.md) | Lists windows and requests activation through a backend-local handle. Native Umbriel, native Niri, and the optional Umbriel CLI adapter live in that sibling workspace. |
+| [tta desktop routing](app/cli/src/desktop.rs) and [matcher](app/cli/src/desktop_match.rs) | Select a backend and rank windows for the project fragment; decide whether to focus, emit a shell plan or continue into tmux. |
 | [`tta-runner`](session/runner/src/lib.rs) | Local/SSH read interpreters (`observe`), one thin shared read driver, bounded process capture, and effect executors (`execute`) that interpret exactly the dispatched effect |
 | [`tta-scaffold-rekon`](scaffold/rekon/src/lib.rs) / [`tta-scaffold-rekon-native`](scaffold/rekon-native/src/lib.rs) | Feature-gated adapters returning command expressions |
 | [`tta`](app/cli/src/main.rs) | CLI/environment policy, tracing and terminal handoff |

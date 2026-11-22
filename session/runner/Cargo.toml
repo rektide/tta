@@ -21,7 +21,7 @@ thiserror.workspace = true
 tmax.workspace = true
 tracing.workspace = true
 tta-command.workspace = true
-tta-capture.workspace = true
+bounded-process-capture.workspace = true
 tta-launcher.workspace = true
 
 [dev-dependencies]

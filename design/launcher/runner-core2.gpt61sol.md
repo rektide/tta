@@ -21,7 +21,7 @@ sources:
     title: Pure target setup, facts, options and context/registry bootstrap
   - resource: /session/launcher/src/probe.rs
     title: Pure framed probe construction and decoding with shared tmax session schema
-  - resource: /shell/capture/src/lib.rs
+  - resource: file:///home/rektide/src/window-activation/transport/capture/src/lib.rs
     title: Bounded complete-EOF acquisition and owned process-group cleanup
   - resource: /session/runner/src/ssh.rs
     title: Shared read-only SSH planning and prepared terminal command
@@ -97,7 +97,7 @@ directly; no publication was requested or attempted.
   errno diagnostic ending `No such file or directory` classify a missing
   referent. ENOTDIR/EACCES/ELOOP and unknown messages fail closed; exact scaffold
   destination presence remains lstat-based even when its referent is broken.
-- [`capture::run`](../../shell/capture/src/lib.rs) retains bounded streams,
+- [`capture::run`](file:///home/rektide/src/window-activation/transport/capture/src/lib.rs) retains bounded streams,
   real optional status, EOF flags, omitted counts, stop reason and cleanup
   diagnostics. Default deadline is 10 seconds, per-stream retention 256 KiB and
   cleanup grace 250ms. Child exit is not EOF. Deadlines/caps terminate only the

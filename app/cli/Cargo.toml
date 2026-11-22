@@ -11,20 +11,17 @@ readme = "../../README.md"
 default = ["native", "umbriel-native", "scaffold-rekon", "scaffold-rekon-native", "scaffold-by-default"]
 native = ["tta-runner/native"]
 cli = ["tta-runner/cli"]
-niri = ["dep:tta-window", "dep:tta-window-niri"]
-umbriel-native = ["dep:tta-window", "dep:tta-window-umbriel"]
-umbriel-cli = ["dep:tta-window", "dep:tta-window-umbriel-cli"]
+niri = ["dep:window-activation", "window-activation/niri"]
+umbriel-native = ["dep:window-activation", "window-activation/umbriel-native"]
+umbriel-cli = ["dep:window-activation", "window-activation/umbriel-cli"]
 scaffold-rekon = ["tta-launcher/scaffold-rekon"]
 scaffold-rekon-native = ["tta-launcher/scaffold-rekon-native"]
 scaffold-by-default = []
 
 [dependencies]
+window-activation = { workspace = true, optional = true }
 anyhow.workspace = true
 clap.workspace = true
-tta-window = { workspace = true, optional = true }
-tta-window-niri = { workspace = true, optional = true }
-tta-window-umbriel = { workspace = true, optional = true }
-tta-window-umbriel-cli = { workspace = true, optional = true }
 tmax.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

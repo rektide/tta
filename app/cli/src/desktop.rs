@@ -33,7 +33,7 @@ impl Backend {
             #[cfg(feature = "umbriel-native")]
             Self::Umbriel => umbriel_hint(),
             #[cfg(feature = "niri")]
-            Self::Niri => set(tta_window_niri::SOCKET_PATH_ENV),
+            Self::Niri => set(window_activation::niri::SOCKET_PATH_ENV),
             #[cfg(feature = "umbriel-cli")]
             Self::UmbrielCli => umbriel_hint(),
             Self::Auto => false,
@@ -103,10 +103,15 @@ enum Probe {
 }
 
 #[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli"))]
+#[path = "desktop_match.rs"]
+mod matching;
+
+#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli"))]
 mod implementations {
+    use super::matching::unique_match;
     use super::*;
     use tta_command::{Expression, Handoff};
-    use tta_window::{WindowBackend, unique_match};
+    use window_activation::WindowBackend;
 
     pub(super) fn probe(choice: Backend, args: &Args, selector: &str) -> Result<Probe> {
         match choice {
@@ -115,7 +120,7 @@ mod implementations {
                 choice,
                 args,
                 selector,
-                tta_window_umbriel::Umbriel::from_env(),
+                window_activation::umbriel::Umbriel::from_env(),
                 |backend, id| super::native::plan(choice, backend.socket_path(), id.as_str()),
                 native_status,
             ),
@@ -124,7 +129,7 @@ mod implementations {
                 choice,
                 args,
                 selector,
-                tta_window_niri::Niri::from_env(),
+                window_activation::niri::Niri::from_env(),
                 |backend, id| super::native::plan(choice, backend.socket_path(), id.to_string()),
                 native_status,
             ),
@@ -133,8 +138,15 @@ mod implementations {
                 choice,
                 args,
                 selector,
-                Ok(tta_window_umbriel_cli::Umbriel),
-                |_, id| Ok(id.focus_plan()?),
+                Ok(window_activation::umbriel_cli::Umbriel),
+                |_, id| {
+                    use tta_command::{Command, Word};
+                    Ok(Command::builder()
+                        .program(Word::new(window_activation::umbriel_cli::PROGRAM)?)
+                        .args(id.focus_args().into_iter().map(Word::new).collect::<Result<_, _>>()?)
+                        .build()
+                        .into())
+                },
                 cli_status,
             ),
             Backend::Auto => unreachable!("auto is expanded into concrete candidates"),
@@ -183,12 +195,14 @@ mod implementations {
     }
 
     #[cfg(feature = "umbriel-cli")]
-    fn cli_status(result: Result<(), tta_window_umbriel_cli::Error>) -> Result<ExitCode> {
+    fn cli_status(result: Result<(), window_activation::umbriel_cli::Error>) -> Result<ExitCode> {
         use std::os::unix::process::ExitStatusExt;
-        use tta_window_umbriel_cli::Error;
+        use window_activation::umbriel_cli::Error;
         match result {
             Ok(()) => Ok(ExitCode::SUCCESS),
-            Err(Error::Focus(status)) => Ok(ExitCode::from(status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0)) as u8)),
+            Err(Error::Focus(status)) => Ok(ExitCode::from(
+                status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0)) as u8
+            )),
             Err(error) => Err(error.into()),
         }
     }
@@ -203,7 +217,7 @@ pub(super) mod native {
         path::{Path, PathBuf},
     };
     use tta_command::{Expression, Word};
-    use tta_window::WindowBackend;
+    use window_activation::WindowBackend;
 
     const ACTION: &str = "--internal-window-focus";
 
@@ -242,9 +256,11 @@ pub(super) mod native {
     fn apply(focus: Focus) -> Result<ExitCode> {
         match focus.backend {
             #[cfg(feature = "niri")]
-            Backend::Niri => tta_window_niri::Niri::new(focus.socket)?.activate(&focus.id.parse()?)?,
+            Backend::Niri => window_activation::niri::Niri::new(focus.socket)?.activate(&focus.id.parse()?)?,
             #[cfg(feature = "umbriel-native")]
-            Backend::Umbriel => tta_window_umbriel::Umbriel::new(focus.socket)?.activate(&tta_window_umbriel::WindowId::new(focus.id)?)?,
+            Backend::Umbriel => {
+                window_activation::umbriel::Umbriel::new(focus.socket)?.activate(&window_activation::umbriel::WindowId::new(focus.id)?)?
+            }
             _ => anyhow::bail!("not a native window backend"),
         }
         Ok(ExitCode::SUCCESS)

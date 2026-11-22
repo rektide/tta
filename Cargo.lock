@@ -113,6 +113,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bounded-process-capture"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rustix",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1120,18 +1128,7 @@ dependencies = [
  "tta-launcher",
  "tta-runner",
  "tta-verify",
- "tta-window",
- "tta-window-niri",
- "tta-window-umbriel",
- "tta-window-umbriel-cli",
-]
-
-[[package]]
-name = "tta-capture"
-version = "0.10.0"
-dependencies = [
- "anyhow",
- "rustix",
+ "window-activation",
 ]
 
 [[package]]
@@ -1191,6 +1188,7 @@ version = "0.10.0"
 dependencies = [
  "anyhow",
  "bon",
+ "bounded-process-capture",
  "rustix",
  "serde_json",
  "tempfile",
@@ -1199,7 +1197,6 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-mock",
- "tta-capture",
  "tta-command",
  "tta-launcher",
  "tta-scaffold-rekon-native",
@@ -1240,54 +1237,6 @@ dependencies = [
  "tta-command",
  "tta-launcher",
  "tta-runner",
-]
-
-[[package]]
-name = "tta-window"
-version = "0.10.0"
-
-[[package]]
-name = "tta-window-ipc"
-version = "0.10.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "tta-window-niri"
-version = "0.10.0"
-dependencies = [
- "niri-ipc",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "tta-window",
- "tta-window-ipc",
-]
-
-[[package]]
-name = "tta-window-umbriel"
-version = "0.10.0"
-dependencies = [
- "serde",
- "thiserror 2.0.21",
- "tokio",
- "tta-window",
- "tta-window-ipc",
- "umbriel-client",
- "umbriel-protocol",
-]
-
-[[package]]
-name = "tta-window-umbriel-cli"
-version = "0.10.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tta-capture",
- "tta-command",
- "tta-window",
 ]
 
 [[package]]
@@ -1441,6 +1390,63 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+
+[[package]]
+name = "window-activation"
+version = "0.1.0"
+dependencies = [
+ "window-activation-core",
+ "window-activation-niri",
+ "window-activation-umbriel",
+ "window-activation-umbriel-cli",
+]
+
+[[package]]
+name = "window-activation-core"
+version = "0.1.0"
+
+[[package]]
+name = "window-activation-ipc"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+]
+
+[[package]]
+name = "window-activation-niri"
+version = "0.1.0"
+dependencies = [
+ "niri-ipc",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "window-activation-core",
+ "window-activation-ipc",
+]
+
+[[package]]
+name = "window-activation-umbriel"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+ "tokio",
+ "umbriel-client",
+ "umbriel-protocol",
+ "window-activation-core",
+ "window-activation-ipc",
+]
+
+[[package]]
+name = "window-activation-umbriel-cli"
+version = "0.1.0"
+dependencies = [
+ "bounded-process-capture",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "window-activation-core",
+]
 
 [[package]]
 name = "windows-link"
