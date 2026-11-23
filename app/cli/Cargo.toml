@@ -11,16 +11,16 @@ readme = "../../README.md"
 default = ["native", "umbriel-native", "wayland", "scaffold-rekon", "scaffold-rekon-native", "scaffold-by-default"]
 native = ["tta-runner/native"]
 cli = ["tta-runner/cli"]
-niri = ["dep:window-activation", "window-activation/niri"]
-umbriel-native = ["dep:window-activation", "window-activation/umbriel-native"]
-umbriel-cli = ["dep:window-activation", "window-activation/umbriel-cli"]
-wayland = ["dep:window-activation", "window-activation/wayland"]
+niri = ["dep:winstate", "winstate/niri"]
+umbriel-native = ["dep:winstate", "winstate/umbriel-native"]
+umbriel-cli = ["dep:winstate", "winstate/umbriel-cli"]
+wayland = ["dep:winstate", "winstate/wayland"]
 scaffold-rekon = ["tta-launcher/scaffold-rekon"]
 scaffold-rekon-native = ["tta-launcher/scaffold-rekon-native"]
 scaffold-by-default = []
 
 [dependencies]
-window-activation = { workspace = true, optional = true }
+winstate = { workspace = true, optional = true }
 anyhow.workspace = true
 clap.workspace = true
 tmax.workspace = true

@@ -1190,7 +1190,7 @@ dependencies = [
  "tta-launcher",
  "tta-runner",
  "tta-verify",
- "window-activation",
+ "winstate",
 ]
 
 [[package]]
@@ -1528,41 +1528,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
 
 [[package]]
-name = "window-activation"
+name = "winstate"
 version = "0.1.0"
 dependencies = [
- "window-activation-core",
- "window-activation-niri",
- "window-activation-umbriel",
- "window-activation-umbriel-cli",
- "window-activation-wayland",
+ "winstate-core",
+ "winstate-niri",
+ "winstate-umbriel",
+ "winstate-umbriel-cli",
+ "winstate-wayland",
 ]
 
 [[package]]
-name = "window-activation-core"
+name = "winstate-core"
 version = "0.1.0"
 
 [[package]]
-name = "window-activation-ipc"
+name = "winstate-ipc"
 version = "0.1.0"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
-name = "window-activation-niri"
+name = "winstate-niri"
 version = "0.1.0"
 dependencies = [
  "niri-ipc",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
- "window-activation-core",
- "window-activation-ipc",
+ "winstate-core",
+ "winstate-ipc",
 ]
 
 [[package]]
-name = "window-activation-umbriel"
+name = "winstate-umbriel"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -1570,30 +1570,30 @@ dependencies = [
  "tokio",
  "umbriel-client",
  "umbriel-protocol",
- "window-activation-core",
- "window-activation-ipc",
+ "winstate-core",
+ "winstate-ipc",
 ]
 
 [[package]]
-name = "window-activation-umbriel-cli"
+name = "winstate-umbriel-cli"
 version = "0.1.0"
 dependencies = [
  "bounded-process-capture",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "window-activation-core",
+ "winstate-core",
 ]
 
 [[package]]
-name = "window-activation-wayland"
+name = "winstate-wayland"
 version = "0.1.0"
 dependencies = [
  "rustix",
  "thiserror 2.0.21",
  "wayland-client",
  "wayland-protocols-wlr",
- "window-activation-core",
+ "winstate-core",
 ]
 
 [[package]]

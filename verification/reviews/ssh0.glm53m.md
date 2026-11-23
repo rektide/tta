@@ -25,7 +25,7 @@ sources:
     title: Reviewed target setup, bootstrap registry walk and facts-to-input precedence
   - resource: /session/launcher/src/probe.rs
     title: Reviewed framed probe construction, GNU find/stat contracts and decoding
-  - resource: file:///home/rektide/src/window-activation/transport/capture/src/lib.rs
+  - resource: file:///home/rektide/src/winstate/transport/capture/src/lib.rs
     title: Reviewed bounded complete-EOF capture and owned process-group cleanup
   - resource: /session/runner/src/ssh.rs
     title: Reviewed read-only SSH planning, frozen cwd and prepared handoff

@@ -1,4 +1,4 @@
-use window_activation::Window;
+use winstate::Window;
 
 /// Shortest literal matching field wins; exact matches naturally rank first.
 /// Ignore the active terminal (its title can be the invocation itself), and

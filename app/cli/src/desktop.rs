@@ -21,8 +21,8 @@ pub(super) enum Backend {
 
 #[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
 impl Backend {
-    fn kind(self) -> Option<window_activation::discovery::BackendKind> {
-        use window_activation::discovery::BackendKind;
+    fn kind(self) -> Option<winstate::discovery::BackendKind> {
+        use winstate::discovery::BackendKind;
         match self {
             #[cfg(feature = "umbriel-native")]
             Self::Umbriel => Some(BackendKind::Umbriel),
@@ -65,7 +65,7 @@ pub(super) fn try_focus(args: &Args) -> Result<Option<ExitCode>> {
     }
     let selector = args.argument.as_deref().expect("eligible entry has a selector");
     let choice = args.window_backend.unwrap_or_default();
-    let probe = |kind: window_activation::discovery::BackendKind| match kind.probe() {
+    let probe = |kind: winstate::discovery::BackendKind| match kind.probe() {
         Ok(found) => Some(found),
         Err(error) => {
             tracing::info!(event = "window.lookup.unavailable", backend = ?kind, %error);
@@ -74,7 +74,7 @@ pub(super) fn try_focus(args: &Args) -> Result<Option<ExitCode>> {
     };
     let found = match choice.kind() {
         Some(kind) => probe(kind),
-        None => window_activation::discovery::candidates()
+        None => winstate::discovery::candidates()
             .filter(|kind| Backend::value_variants().iter().any(|option| option.kind() == Some(*kind)))
             .find_map(probe),
     };
@@ -93,8 +93,8 @@ mod implementations {
     use super::matching::unique_match;
     use super::*;
     use tta_command::{Expression, Handoff};
-    use window_activation::WindowBackend;
-    use window_activation::discovery::{Detected, Inventory};
+    use winstate::WindowBackend;
+    use winstate::discovery::{Detected, Inventory};
 
     pub(super) fn select(found: Detected, args: &Args, selector: &str) -> Result<Option<ExitCode>> {
         match found {
@@ -125,7 +125,7 @@ mod implementations {
                 |_, id| {
                     use tta_command::{Command, Word};
                     Ok(Command::builder()
-                        .program(Word::new(window_activation::umbriel_cli::PROGRAM)?)
+                        .program(Word::new(winstate::umbriel_cli::PROGRAM)?)
                         .args(id.focus_args().into_iter().map(Word::new).collect::<Result<_, _>>()?)
                         .build()
                         .into())
@@ -184,9 +184,9 @@ mod implementations {
     }
 
     #[cfg(feature = "umbriel-cli")]
-    fn cli_status(result: Result<(), window_activation::umbriel_cli::Error>) -> Result<ExitCode> {
+    fn cli_status(result: Result<(), winstate::umbriel_cli::Error>) -> Result<ExitCode> {
         use std::os::unix::process::ExitStatusExt;
-        use window_activation::umbriel_cli::Error;
+        use winstate::umbriel_cli::Error;
         match result {
             Ok(()) => Ok(ExitCode::SUCCESS),
             Err(Error::Focus(status)) => Ok(ExitCode::from(
@@ -206,7 +206,7 @@ pub(super) mod native {
         path::{Path, PathBuf},
     };
     use tta_command::{Expression, Word};
-    use window_activation::WindowBackend;
+    use winstate::WindowBackend;
 
     const ACTION: &str = "--internal-window-focus";
 
@@ -245,10 +245,10 @@ pub(super) mod native {
     fn apply(focus: Focus) -> Result<ExitCode> {
         match focus.backend {
             #[cfg(feature = "niri")]
-            Backend::Niri => window_activation::niri::Niri::new(focus.socket)?.activate(&focus.id.parse()?)?,
+            Backend::Niri => winstate::niri::Niri::new(focus.socket)?.activate(&focus.id.parse()?)?,
             #[cfg(feature = "umbriel-native")]
             Backend::Umbriel => {
-                window_activation::umbriel::Umbriel::new(focus.socket)?.activate(&window_activation::umbriel::WindowId::new(focus.id)?)?
+                winstate::umbriel::Umbriel::new(focus.socket)?.activate(&winstate::umbriel::WindowId::new(focus.id)?)?
             }
             _ => anyhow::bail!("not a native window backend"),
         }
