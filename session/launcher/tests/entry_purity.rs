@@ -51,6 +51,14 @@ fn pure_journeys() {
         attached: 1,
     }]);
     complete(&mut attempt, Observation::Sessions(sessions.clone()));
+    complete(
+        &mut attempt,
+        Observation::Projects(tta_launcher::ProjectInventory {
+            requested_root: "/not/a/real/root".into(),
+            root: "/not/a/real/root".into(),
+            entries: Vec::new(),
+        }),
+    );
     assert!(matches!(attempt.waiting(), Waiting::Planned(_)));
     attempt.advance(Event::Deliver(Delivery::Export)).unwrap();
     complete(&mut attempt, Observation::Sessions(sessions));

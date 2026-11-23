@@ -8,6 +8,8 @@ author: model:openai/gpt-6.1-sol#high
 date: 2026-11-06
 updated: {by: "model:openai/gpt-6.1-sol#high", at: 2026-11-16}
 sources:
+  - resource: "opencode://ses_df47fc663ffe4AkHusPfFEYLTT"
+    title: Join concurrent session and project reads before ranking exact, prefix and substring matches
   - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
     title: Carry per-session occupancy into fresh binding; independent entry reuses the idle primary without reranking work
   - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
@@ -78,11 +80,10 @@ names and collapsing internal reads/directives. The
 
 ```mermaid
 flowchart TD
-    bind_target["bind_target<br/>Acquire context and registry; settle target policy"] --> sessions["select.sessions_read / sessions_rank<br/>Observe sessions; require unique match"]
-    sessions -->|unique workspace| prepare_view["prepare_view<br/>EnterView or OpenView"]
-    sessions -->|empty| projects["select.project_scope / projects_read / projects_rank<br/>Observe required roots; require unique physical project"]
-    projects -->|unique project| prepare_start["prepare_start<br/>StartProject"]
-    projects -->|empty| prepare_create["prepare_create<br/>Creation policy and absence guards<br/>Validate adapter → required defaults → materialize once"]
+    bind_target["bind_target<br/>Acquire context and registry; settle target policy"] --> candidates["select.candidates_read / candidates_rank<br/>Observe sessions and scoped roots concurrently; rank together"]
+    candidates -->|unique workspace| prepare_view["prepare_view<br/>EnterView or OpenView"]
+    candidates -->|unique project| prepare_start["prepare_start<br/>StartProject"]
+    candidates -->|empty| prepare_create["prepare_create<br/>Creation policy and absence guards<br/>Validate adapter → required defaults → materialize once"]
     prepare_view --> planned["planned<br/>Semantic decision and provenance; no mutation"]
     prepare_start --> planned
     prepare_create --> planned
@@ -177,24 +178,24 @@ the maintained diagram in [attempt-graph.md](attempt-graph.md) is **generated
 from it** (IDs, entry directives, ordered guards) by
 `python3 verification/entry/graph.py --write` and checked by `--check`.
 Compound states: `bind_target` (context → policy → optional endpoint identity →
-registry → choice validation), `select` (sessions read/rank, optional project
-scope, per-root read loop, physical ranking), `prepare_view`/`prepare_start`/
+registry → choice validation), `select` (concurrent read batch and joint
+ranking), `prepare_view`/`prepare_start`/
 `prepare_create` (view policy, new-session specification, or the creation
 ladder: policy → destination absence → adapter validation → required defaults →
 one materialization), `bind_action` (fresh binding evidence → check → lower),
 `run` (dispatch with requested/in-flight substates per effect), and the finals
 `exported`/`completed`/`delegated`/`stopped`. `active` owns common `stop`/
-`cancel` routes. State-entry directives (`read_sessions`, `rank_sessions`,
+`cancel` routes. State-entry directives (`read_candidates`, `rank_candidates`,
 `validate_generator`, `bind_operation`, `request_terminal`, …) execute once on
 entry; a closed native `Directive` enum implements them against owned data and
 never chooses a successor state. Tests exhaustively dispatch every directive
 and check guard order and self-reentry against the parsed graph.
 
 Read and preparation states stop on their own errors; the overview elides those
-common exits, the executable chart encodes them on the enclosing state. A
-rootless session hit never reaches project scope; all required roots complete
-before project ranking; `projects_read` reentry issues the next root request
-from the discovery task's cursor.
+common exits, the executable chart encodes them on the enclosing state. The
+selection batch exposes correlated session and project reads together. A local
+or SSH host reads roots on one worker while querying sessions, and ranking waits
+for the batch. Completion order cannot change the winner.
 
 ### Fresh binding and delivery
 
@@ -231,33 +232,15 @@ with fresh observations.
 
 ## Guarded session resolution
 
-This expands the chart's `select.sessions_rank` directive. It is a guarded
-pure function — [`entry::select::resolve_session`](/session/launcher/src/entry/select.rs)
-over a validated `WorkspaceCatalog` — not a second machine. Candidate loops
-are ordinary Rust; the error guard finishes **before** the function emits
-`Some` (unique) or `None` (empty):
+The chart's `select.candidates_rank` directive compares the best matching
+workspace name or alias with the best matching project basename. Exact names
+beat prefixes, prefixes beat interior substrings, and shorter names win within
+each class. Sessions win cross-source ties. Only ambiguity at the winning rank
+stops the chart; a stronger project can outrank tied, weaker sessions.
 
-```mermaid
-flowchart TD
-    input["Complete session observation"] --> validate["WorkspaceCatalog::from_read<br/>Tolerate observed names; enforce nonempty names,<br/>unique IDs/names, printable groups"]
-    validate --> resolve["resolve_session(catalog, intent)<br/>Result: optional WorkspaceMatch or typed error"]
-    resolve --> literal{"Exact raw session name?"}
-    literal -->|yes| exact["workspace::select pins that view<br/>MatchReason::Literal"]
-    literal -->|no| rank["workspace::select: literal substring filter over raw names<br/>plus one-step prefix aliases; minimum Unicode length"]
-    rank --> collapse["Collapse tied winners by actual group / singleton identity;<br/>deterministic anchor by name then canonical ID"]
-    collapse --> guard["Uniqueness guard: reject tied distinct workspaces"]
-    guard -.->|ambiguous| error["Typed error; chart stops<br/>neither unique nor empty is sent"]
-    guard --> option{"Unique match present?"}
-    option -->|yes| selected["WorkspaceMatch: work key, anchor fingerprint,<br/>view ref, matched_by, issuing request"]
-    option -->|no| missing["Ok(None) -> chart continues to project scope"]
-    exact --> selected
-    validate -.->|corrupt| error
-```
-
-Exact aliases are not a separate search pass: an alias's score equals the
-fragment's length and wins the same minimum-length comparison. Actual-group
-collapse happens **after** shortest ranking; group membership never admits
-longer candidates. The matched view, its workspace key (actual group or
+A raw exact session name still wins over any alias. Actual-group collapse
+happens **after** ranking; group membership never admits weaker candidates.
+The matched view, its workspace key (actual group or
 singleton ID), the anchor fingerprint, the match reason and the issuing request
 ID all survive into the plan's basis — selection no longer discards workspace
 information into a bare session. Ungrouped sessions stay distinct candidates;
@@ -300,7 +283,7 @@ choosing a winner.
   Zero and leading zeros are recognized as numeric aliases, although allocation
   emits ordinary positive counters starting at `1`. No recursive stripping.
 - Exact literal selectors take priority. Otherwise exact aliases win, followed
-  by shortest Unicode-character matching raw/alias names. Substrings remain
+  by prefixes and then interior substrings, shortest first within each class. Matches remain
   literal and case-sensitive; no wildcard interpretation in launch resolution.
 - Equally ranked sessions in the **same actual tmux group** are one workspace
   candidate with a deterministic representative (literal name, then canonical
@@ -407,7 +390,7 @@ The [multi-root contract](project-roots.md) specifies configuration
 precedence, qualified `@N/name` selectors, physical-directory provenance and
 safe scaffold destinations. Its selection semantics are unchanged by this
 architecture; the orchestration moved into the chart's `select` compound
-(scope → per-root read reentry → guarded physical ranking) described above.
+(scoped read batch → guarded joint ranking) described above.
 
 ## Explicit boundary: inside-client origin
 

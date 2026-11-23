@@ -8,6 +8,8 @@ author: model:openai/gpt-6.1-sol#high
 date: 2026-11-09
 updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-10}
 sources:
+  - resource: "opencode://ses_df47fc663ffe4AkHusPfFEYLTT"
+    title: Document project discovery concurrent with session lookup and the shared ranking rules
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
     title: Rebind the root contract's progression section to the 0.8.0 owned-attempt chart after the cutover
   - resource: opencode://ses_e3e3170d4ffeij7U00lUlwaZg7
@@ -59,9 +61,8 @@ is added to the scaffold registry. One `--root`, `TTA_ROOT`, and the dtachment
 Relative explicit roots, `TTA_ROOTS` and `TTA_ROOT` are frozen against invocation
 cwd. Relative `PROJECTS_DIR` is HOME-relative; its absolute form needs no HOME.
 No embedded tilde/variable expansion. No available default root yields an empty
-list, which is legal until project fallback actually needs roots. Invalid active
-configuration fails before lookup, but a live session requires no filesystem
-observations or HOME.
+list, which allows session-only matching. Invalid active configuration fails
+before lookup, but a session can match without configured roots or HOME.
 
 SSH uses **target-local** environment, cwd and HOME for the same layering. Explicit
 caller roots replace target defaults and are resolved on the target. Caller-host
@@ -69,19 +70,20 @@ caller roots replace target defaults and are resolved on the target. Caller-host
 
 ## Matching, physical identity and selectors
 
-1. Resolve the original literal argument against sessions first, with the existing
-   exact/alias/shortest rules and error guard. A hit needs no project observations.
-2. On a session miss, `@N/FRAGMENT` selects the **one-based configured root slot**
+1. Observe tmux sessions and the scoped project roots concurrently. An exact
+   session name or alias wins regardless of project results.
+2. `@N/FRAGMENT` selects the **one-based configured root slot**
    N. It is an explicit project selector, not a new session alias. N must be in
    range and FRAGMENT a nonempty immediate basename. Numeric `@N/` syntax is
-   reserved at project fallback; it does not rewrite the initial session input.
+   reserved for project matching; it does not rewrite the literal session input.
    Other slash-bearing inputs are not arbitrary filesystem traversal. An explicit
    selector, rather than a second absolute-path grammar, is the disambiguation API.
 3. Unqualified matching observes every configured root in order. A qualified
    selector observes only its selected root. Any required observation failure
    stops; an inaccessible root is never an empty root or permission to scaffold.
-4. Rank entry basenames using the existing literal, case-sensitive, shortest
-   Unicode-name rule **across all observed roots**, then collapse tied winners by
+4. Rank entry basenames using literal, case-sensitive exact, prefix, then
+   substring matching **across all observed roots**; shorter names win within
+   a class, and equal ranks favor sessions. Collapse tied project winners by
    their observed canonical physical directory. Different physical directories
    remain ambiguous even with identical basenames. Errors offer `@N/name`
    selectors. Root order is presentation and deterministic representative order,
@@ -106,8 +108,8 @@ session collision guards still apply. No inferred directory-to-live-session map.
 Completion must use the same pure inventory/identity helpers. It offers ordinary
 basenames only when launch can select them unambiguously, and qualified selectors
 for ambiguous basenames (qualified alternatives may also be offered for all
-entries). Session aliases remain independently available and session-first on
-Enter. Line-oriented completion still omits control characters and shell-escapes
+entries). Session aliases remain independently available and win equal-ranked
+launch matches. Line-oriented completion still omits control characters and shell-escapes
 insertions. `@N/name` allows wildcard/substring filtering by its basename without
 pretending `name` alone is unique.
 
@@ -129,14 +131,11 @@ Generator planning and mutation retain their existing short-circuit boundaries.
 ## Progression and diagrams
 
 The [entry chart](/doc/entry/README.md#the-executable-chart) owns this
-progression since the 0.8.0 cutover: `select.project_scope` parses the
-optional `@N/` qualification, `select.projects_read` supplies **one root
-inventory per visit** and reenters on its remaining-root summary until every
-required slot is observed, and `select.projects_rank` applies the guarded
-physical ranking. A qualified selector needs only one visit. The repeated
-read/reentry route is an explicit self-transition in the executable chart, not
-a resolver loop. Native paths, inventory and provenance never enter machine
-serialization.
+progression: `select.candidates_read` parses optional `@N/` qualification and
+issues the session request and each scoped root request in one batch. The host
+runs the project reads in parallel with the session read. `select.candidates_rank`
+joins the results and applies the match and identity guards. Native paths,
+inventory and provenance never enter machine serialization.
 
 The existing argument-filtered observation policy is preserved: launch inventories
 inspect matching basenames, while completion requests an empty filter. Physical

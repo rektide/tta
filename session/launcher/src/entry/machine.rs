@@ -14,11 +14,8 @@ pub enum Directive {
     ReadEndpointIdentity,
     ReadRegistry,
     ValidateRegistry,
-    ReadSelectionSessions,
-    RankSessions,
-    ScopeProjects,
-    ReadProjects,
-    RankProjects,
+    ReadCandidates,
+    RankCandidates,
     PrepareStart,
     CreatePolicy,
     ReadDestination,
@@ -60,13 +57,6 @@ pub enum Event {
     Validated,
     Observed,
     Unique,
-    Empty,
-    Scoped,
-    /// The discovery task's remaining-root summary rides the transition; the
-    /// chart's `more_roots` guard re-enters the read state on it.
-    ObservedProjects {
-        more_roots: bool,
-    },
     ProjectUnique,
     ProjectEmpty,
     Eligible,
@@ -111,9 +101,6 @@ impl EventType for Event {
             Self::Validated => "validated",
             Self::Observed => "observed",
             Self::Unique => "unique",
-            Self::Empty => "empty",
-            Self::Scoped => "scoped",
-            Self::ObservedProjects { .. } => "observed_projects",
             Self::ProjectUnique => "project_unique",
             Self::ProjectEmpty => "project_empty",
             Self::Eligible => "eligible",
@@ -145,9 +132,6 @@ static MACHINE: LazyLock<Arc<Machine<(), Event>>> = LazyLock::new(|| {
         matches!(args.event, Ev::User(Event::ContextPolicy { needs_identity: true }))
     });
     registry.guard("independent", |args| matches!(args.event, Ev::User(Event::ViewPolicy { independent: true })));
-    registry.guard("more_roots", |args| {
-        matches!(args.event, Ev::User(Event::ObservedProjects { more_roots: true }))
-    });
     registry.guard("needs_defaults", |args| {
         matches!(args.event, Ev::User(Event::ValidatedGenerator { needs_defaults: true }))
     });
@@ -211,8 +195,8 @@ mod tests {
             assert_eq!(control.take_directives(), [Directive::ValidateRegistry]);
             assert!(control.take_directives().is_empty());
             for (event, directive) in [
-                (Event::Validated, Directive::ReadSelectionSessions),
-                (Event::Observed, Directive::RankSessions),
+                (Event::Validated, Directive::ReadCandidates),
+                (Event::Observed, Directive::RankCandidates),
                 (Event::Unique, Directive::SettleView),
                 (
                     Event::ViewPolicy { independent },
@@ -248,22 +232,12 @@ mod tests {
         }
     }
 
-    // The machine-owned discovery course on the real actor: session miss,
-    // scope, per-root read reentry driven by the remaining-root summary,
-    // guarded physical rank, then the creation preparation ladder.
+    // The machine-owned discovery course joins the read batch before ranking.
     #[test]
-    fn discovery_emission_reenters_the_root_read_and_walks_the_creation_ladder() {
+    fn discovery_emission_joins_reads_and_walks_the_creation_ladder() {
         let mut control = supplied_control();
         control.take_directives();
-        for (event, directive) in [
-            (Event::Validated, Directive::ReadSelectionSessions),
-            (Event::Observed, Directive::RankSessions),
-            (Event::Empty, Directive::ScopeProjects),
-            (Event::Scoped, Directive::ReadProjects),
-            // Two configured roots: the first accept re-enters the read state.
-            (Event::ObservedProjects { more_roots: true }, Directive::ReadProjects),
-            (Event::ObservedProjects { more_roots: false }, Directive::RankProjects),
-        ] {
+        for (event, directive) in [(Event::Validated, Directive::ReadCandidates), (Event::Observed, Directive::RankCandidates)] {
             control.send(event);
             assert_eq!(control.take_directives(), [directive]);
             assert!(control.take_directives().is_empty());
@@ -304,13 +278,7 @@ mod tests {
         // the check state, with no destination recheck.
         let mut control = supplied_control();
         control.take_directives();
-        for event in [
-            Event::Validated,
-            Event::Observed,
-            Event::Empty,
-            Event::Scoped,
-            Event::ObservedProjects { more_roots: false },
-        ] {
+        for event in [Event::Validated, Event::Observed] {
             control.send(event);
             control.take_directives();
         }
@@ -328,13 +296,7 @@ mod tests {
         // A generator needing no defaults skips the defaults read entirely.
         let mut control = supplied_control();
         control.take_directives();
-        for event in [
-            Event::Validated,
-            Event::Observed,
-            Event::Empty,
-            Event::Scoped,
-            Event::ObservedProjects { more_roots: false },
-        ] {
+        for event in [Event::Validated, Event::Observed] {
             control.send(event);
             control.take_directives();
         }
@@ -349,13 +311,7 @@ mod tests {
         // A unique physical project skips creation and prepares new work.
         let mut control = supplied_control();
         control.take_directives();
-        for event in [
-            Event::Validated,
-            Event::Observed,
-            Event::Empty,
-            Event::Scoped,
-            Event::ObservedProjects { more_roots: false },
-        ] {
+        for event in [Event::Validated, Event::Observed] {
             control.send(event);
             control.take_directives();
         }
@@ -368,15 +324,12 @@ mod tests {
     #[test]
     fn parent_stop_and_cancel_cover_nested_read_and_pure_states() {
         for event in [Event::Stop, Event::Cancel] {
-            for count in 0..12 {
+            for count in 0..=9 {
                 let mut control = supplied_control();
                 control.take_directives();
                 for event in [
                     Event::Validated,
                     Event::Observed,
-                    Event::Empty,
-                    Event::Scoped,
-                    Event::ObservedProjects { more_roots: false },
                     Event::ProjectEmpty,
                     Event::Eligible,
                     Event::Observed,
@@ -449,11 +402,8 @@ mod tests {
             Directive::ReadEndpointIdentity,
             Directive::ReadRegistry,
             Directive::ValidateRegistry,
-            Directive::ReadSelectionSessions,
-            Directive::RankSessions,
-            Directive::ScopeProjects,
-            Directive::ReadProjects,
-            Directive::RankProjects,
+            Directive::ReadCandidates,
+            Directive::RankCandidates,
             Directive::PrepareStart,
             Directive::CreatePolicy,
             Directive::ReadDestination,
@@ -492,7 +442,6 @@ mod tests {
             [
                 "export_delivery",
                 "independent",
-                "more_roots",
                 "needs_binding_evidence",
                 "needs_defaults",
                 "needs_destination_evidence",
@@ -536,13 +485,7 @@ mod tests {
         // The native ladder: generate → directory → native → terminal.
         let mut control = supplied_control();
         control.take_directives();
-        for event in [
-            Event::Validated,
-            Event::Observed,
-            Event::Empty,
-            Event::Scoped,
-            Event::ObservedProjects { more_roots: false },
-        ] {
+        for event in [Event::Validated, Event::Observed] {
             control.send(event);
             control.take_directives();
         }
@@ -590,13 +533,7 @@ mod tests {
         // A start-project native shape skips generation entirely.
         let mut control = supplied_control();
         control.take_directives();
-        for event in [
-            Event::Validated,
-            Event::Observed,
-            Event::Empty,
-            Event::Scoped,
-            Event::ObservedProjects { more_roots: false },
-        ] {
+        for event in [Event::Validated, Event::Observed] {
             control.send(event);
             control.take_directives();
         }

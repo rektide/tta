@@ -383,7 +383,7 @@ fn every_inspection_boundary_is_inert_and_artifacts_materialize_once() {
     assert_inert(&attempt);
     for directive in [
         Directive::ValidateRegistry,
-        Directive::RankSessions,
+        Directive::RankCandidates,
         Directive::SettleView,
         Directive::PlanOpenView,
         Directive::CheckBinding,
@@ -491,9 +491,9 @@ fn ambiguity_is_a_native_guard_before_unique_or_empty_and_never_a_plan() {
         let mut attempt = EntryAttempt::start(invocation("project")).unwrap();
         supply(&mut attempt, sessions.clone());
         let (boundary, error) = stopped(&attempt);
-        assert_eq!(boundary, "sessions_rank");
+        assert_eq!(boundary, "candidates_rank");
         assert!(matches!(error, EntryError::Ambiguous { candidates, .. } if candidates.len() == 2));
-        assert!(!controls(&attempt).contains(&ControlEvent::Empty));
+        assert!(!controls(&attempt).contains(&ControlEvent::ProjectEmpty));
         assert!(!controls(&attempt).contains(&ControlEvent::Unique));
         assert!(attempt.snapshot().plan.is_none());
         assert!(attempt.snapshot().bound.is_none());
@@ -530,11 +530,11 @@ fn incomplete_reads_stop_natively_with_original_bytes_type_and_nested_source_cha
             }))
             .unwrap();
         let (boundary, error) = stopped(&attempt);
-        assert_eq!(boundary, if binding { "binding_read" } else { "sessions_read" });
+        assert_eq!(boundary, if binding { "binding_read" } else { "candidates_read" });
         let native = error.source().unwrap().source().unwrap().downcast_ref::<NativeReadFailure>().unwrap();
         assert_eq!(native.path, path);
         assert_eq!(native.source().unwrap().downcast_ref::<std::io::Error>().unwrap().raw_os_error(), Some(13));
-        assert!(!controls(&attempt).contains(&ControlEvent::Empty));
+        assert!(!controls(&attempt).contains(&ControlEvent::ProjectEmpty));
         assert_eq!(attempt.snapshot().plan.is_some(), binding);
         assert!(attempt.snapshot().bound.is_none());
         let AttemptOutcome::Stopped { cause: first, .. } = attempt.snapshot().outcome.unwrap() else {
@@ -557,11 +557,11 @@ fn classified_absence_and_complete_empty_reach_project_scope_and_rootless_fallba
                 result: Ok(Observation::Sessions(inventory)),
             }))
             .unwrap();
-        assert_eq!(stopped(&attempt).0, "project_scope");
+        assert_eq!(stopped(&attempt).0, "candidates_rank");
         // A genuine session miss without configured roots is a typed scope
         // error, never absence or a fallback to creation.
         assert!(matches!(stopped(&attempt).1, EntryError::Discovery(source) if matches!(source, crate::ResolveError::MissingRoot)));
-        assert!(controls(&attempt).contains(&ControlEvent::Empty));
+        assert!(!controls(&attempt).contains(&ControlEvent::ProjectEmpty));
         assert!(attempt.snapshot().plan.is_none());
     }
 }
@@ -577,9 +577,9 @@ fn malformed_inventory_is_not_ambiguity_or_absence() {
     ] {
         let mut attempt = EntryAttempt::start(invocation("project")).unwrap();
         supply(&mut attempt, sessions);
-        assert_eq!(stopped(&attempt).0, "sessions_read");
+        assert_eq!(stopped(&attempt).0, "candidates_read");
         assert!(matches!(stopped(&attempt).1, EntryError::Inventory(_)));
-        assert!(!controls(&attempt).contains(&ControlEvent::Empty));
+        assert!(!controls(&attempt).contains(&ControlEvent::ProjectEmpty));
         assert!(!controls(&attempt).contains(&ControlEvent::Unique));
         assert!(attempt.snapshot().plan.is_none());
     }
@@ -590,7 +590,7 @@ fn malformed_inventory_is_not_ambiguity_or_absence() {
 /// for live servers holding sessions like a dotted `zerofs.md`).
 #[test]
 fn non_tmux_safe_observed_names_stay_matchable_and_never_stop_the_read() {
-    for (selector, reason) in [("docs.md", MatchReason::Literal), ("docs", MatchReason::Substring { name: "docs.md".into() })] {
+    for (selector, reason) in [("docs.md", MatchReason::Literal), ("docs", MatchReason::Prefix { name: "docs.md".into() })] {
         // Shared view enters the observed session itself: attach targets the
         // canonical ID, so the dotted name never becomes a tmux name target.
         let mut input = invocation(selector);
@@ -678,17 +678,12 @@ fn literal_alias_unicode_shortest_and_actual_group_rules_survive_semantic_select
             42,
             MatchReason::Alias { name: "project".into() },
         ),
-        (
-            "pro",
-            vec![orphan(), session(9, "proj", None)],
-            9,
-            MatchReason::Substring { name: "proj".into() },
-        ),
+        ("pro", vec![orphan(), session(9, "proj", None)], 9, MatchReason::Prefix { name: "proj".into() }),
         (
             "a",
-            vec![session(1, "éa", None), session(2, "aaa", None)],
+            vec![session(1, "aé", None), session(2, "aaa", None)],
             1,
-            MatchReason::Substring { name: "éa".into() },
+            MatchReason::Prefix { name: "aé".into() },
         ),
         (
             "_project-1",
@@ -886,11 +881,11 @@ fn both_decisions_fail_closed_on_missing_renamed_or_regrouped_anchor_without_rer
                 attempt
                     .journal
                     .iter()
-                    .filter(|r| **r == AttemptRecord::Directive(Directive::RankSessions))
+                    .filter(|r| **r == AttemptRecord::Directive(Directive::RankCandidates))
                     .count(),
                 1
             );
-            assert!(!controls(&attempt).contains(&ControlEvent::Empty));
+            assert!(!controls(&attempt).contains(&ControlEvent::ProjectEmpty));
         }
     }
 }
@@ -1041,7 +1036,7 @@ fn cancellation_at_any_external_boundary_cannot_accept_a_later_read_or_deliver()
         }
         attempt.advance(Event::Cancel).unwrap();
         assert!(matches!(attempt.waiting(), Waiting::Finished(AttemptOutcome::Cancelled { .. })));
-        assert!(attempt.snapshot().pending.is_none());
+        assert!(attempt.snapshot().pending.is_empty());
         assert!(attempt.snapshot().bound.is_none());
         let before = format!("{:?}", attempt.snapshot());
         assert!(matches!(
@@ -1101,16 +1096,37 @@ fn view_directory_is_constructor_checked_native_data_and_unused_for_shared_entry
     }
 }
 
-// --- machine-owned discovery: scope, root loop, physical ranking ---
+// --- machine-owned discovery: scope, read batch, physical ranking ---
 
 #[test]
-fn literal_session_selector_wins_before_project_qualification_even_with_roots() {
+fn literal_session_selector_wins_over_qualified_project() {
     let mut attempt = EntryAttempt::start(invocation_roots("@2/foo", vec!["/r1".into(), "/r2".into()])).unwrap();
     supply(&mut attempt, vec![session(7, "@2/foo", None)]);
-    // Session-first on the ORIGINAL literal: the project-looking selector
-    // never reaches project scope and no root observation is ever requested.
+    supply_project(&mut attempt, inventory("/r2", "/r2", &[("foo", "/r2/foo")]));
     assert!(matches!(plan(&attempt).decision(), EntryDecision::OpenView { .. }));
-    assert!(reads(&attempt).iter().all(|request| matches!(request.kind, ReadKind::Sessions { .. })));
+}
+
+#[test]
+fn session_and_root_requests_are_exposed_together_and_can_complete_in_reverse_order() {
+    let mut attempt = EntryAttempt::start(invocation_roots("eed", vec!["/r1".into(), "/r2".into()])).unwrap();
+    let [session_read, root1, root2] = attempt.pending_reads() else {
+        panic!("selection batch")
+    };
+    let root2 = root2.clone();
+    assert!(matches!(session_read.kind, ReadKind::Sessions { .. }));
+    assert!(matches!(root1.kind, ReadKind::Projects { slot: RootSlot(1), .. }));
+    let completion = || {
+        Event::Observed(ReadCompletion {
+            request: root2.clone(),
+            result: Ok(Observation::Projects(inventory("/r2", "/r2", &[("eed", "/r2/eed")]))),
+        })
+    };
+    attempt.advance(completion()).unwrap();
+    assert!(matches!(attempt.advance(completion()), Err(ProtocolError::ReadMismatch { .. })));
+    supply(&mut attempt, vec![session(7, "yeedrawn", None)]);
+    assert!(attempt.snapshot().plan.is_none());
+    supply_project(&mut attempt, inventory("/r1", "/r1", &[]));
+    assert!(matches!(plan(&attempt).decision(), EntryDecision::StartProject { project, .. } if project.name == "eed"));
 }
 
 #[test]
@@ -1182,7 +1198,7 @@ fn unqualified_miss_walks_every_required_root_in_order_before_global_ranking() {
         attempt
             .journal
             .iter()
-            .filter(|r| **r == AttemptRecord::Directive(Directive::ReadProjects))
+            .filter(|r| matches!(r, AttemptRecord::ReadIssued(request) if matches!(request.kind, ReadKind::Projects { .. })))
             .count(),
         2
     );
@@ -1199,7 +1215,7 @@ fn distinct_physical_directories_tie_ambiguously_before_unique_or_empty() {
     supply_project(&mut attempt, inventory("/personal", "/personal", &[("foo", "/personal/foo")]));
     supply_project(&mut attempt, inventory("/team", "/team", &[("foo", "/team/foo")]));
     let (boundary, error) = stopped(&attempt);
-    assert_eq!(boundary, "projects_rank");
+    assert_eq!(boundary, "candidates_rank");
     let EntryError::Discovery(crate::ResolveError::Projects { candidates, .. }) = error else {
         panic!("ambiguity: {error:?}")
     };
@@ -1244,7 +1260,7 @@ fn missing_root_evidence_stops_and_never_supplies_absence() {
         }),
     );
     let (boundary, error) = stopped(&attempt);
-    assert_eq!(boundary, "projects_read");
+    assert_eq!(boundary, "candidates_rank");
     let EntryError::Observation { request, .. } = error else {
         panic!("observation failure: {error:?}")
     };
@@ -1265,7 +1281,7 @@ fn malformed_root_inventory_is_a_native_stop_never_an_empty_root() {
         supply(&mut attempt, Vec::new());
         supply_project(&mut attempt, observed);
         let (boundary, error) = stopped(&attempt);
-        assert_eq!(boundary, "projects_read");
+        assert_eq!(boundary, "candidates_rank");
         assert!(matches!(error, EntryError::Discovery(crate::ResolveError::InvalidInventory)), "{error:?}");
         assert!(!controls(&attempt).contains(&ControlEvent::ProjectEmpty));
     }
@@ -1421,7 +1437,7 @@ fn unsafe_unqualified_creation_name_stops_at_policy() {
     input.registry = rekon_registry();
     let mut attempt = EntryAttempt::start(input).unwrap();
     supply(&mut attempt, Vec::new());
-    assert_eq!(stopped(&attempt).0, "project_scope");
+    assert_eq!(stopped(&attempt).0, "candidates_rank");
     assert!(matches!(stopped(&attempt).1, EntryError::Discovery(crate::ResolveError::Selector { .. })));
 }
 
@@ -1583,8 +1599,7 @@ fn required_defaults_are_observed_once_and_the_generator_materializes_once() {
     let program = generator.program.shell(tta_command::Handoff::Run).unwrap();
     assert!(program.contains("Observed Author"), "{program}");
     for directive in [
-        Directive::RankSessions,
-        Directive::RankProjects,
+        Directive::RankCandidates,
         Directive::CreatePolicy,
         Directive::ValidateGenerator,
         Directive::PrepareCreation,
@@ -1644,7 +1659,7 @@ fn fresh_session_name_collision_at_binding_fails_closed_without_reranking() {
         attempt
             .journal
             .iter()
-            .filter(|r| **r == AttemptRecord::Directive(Directive::RankProjects))
+            .filter(|r| **r == AttemptRecord::Directive(Directive::RankCandidates))
             .count(),
         1
     );

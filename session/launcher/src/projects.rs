@@ -157,8 +157,13 @@ pub(crate) fn sources(roots: &[PathBuf], indices: &[usize], inventories: &[Proje
     Ok(result)
 }
 
+#[cfg(test)]
 pub(crate) fn select<'a>(sources: &'a [ProjectSource], argument: &str, fragment: &str) -> Result<Option<&'a ProjectSource>, ResolveError> {
-    let mut candidates = match crate::matching::select(sources.iter().collect(), fragment, |source| &source.name) {
+    select_candidates(sources.iter().collect(), argument, fragment)
+}
+
+pub(crate) fn select_candidates<'a>(sources: Vec<&'a ProjectSource>, argument: &str, fragment: &str) -> Result<Option<&'a ProjectSource>, ResolveError> {
+    let mut candidates = match crate::matching::select(sources, fragment, |source| &source.name) {
         Ok(None) => return Ok(None),
         Ok(Some(source)) => vec![source],
         Err(candidates) => candidates,

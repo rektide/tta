@@ -1,11 +1,29 @@
-/// Case-sensitive literal matching. Prefer the shortest matching name (including
-/// exact matches). Return tied shortest candidates, sorted independently of input order.
-pub(crate) fn select<T>(mut candidates: Vec<T>, needle: &str, name: impl Fn(&T) -> &str) -> Result<Option<T>, Vec<T>> {
-    candidates.retain(|candidate| name(candidate).contains(needle));
-    candidates.sort_by(|left, right| name(left).cmp(name(right)));
-    if let Some(shortest) = candidates.iter().map(|candidate| name(candidate).chars().count()).min() {
-        candidates.retain(|candidate| name(candidate).chars().count() == shortest);
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Rank {
+    Exact,
+    Prefix(usize),
+    Substring(usize),
+}
+
+pub(crate) fn rank(name: &str, needle: &str) -> Option<Rank> {
+    if name == needle {
+        Some(Rank::Exact)
+    } else if name.starts_with(needle) {
+        Some(Rank::Prefix(name.chars().count()))
+    } else if name.contains(needle) {
+        Some(Rank::Substring(name.chars().count()))
+    } else {
+        None
     }
+}
+
+/// Return the best case-sensitive literal matches, sorted independently of input order.
+pub(crate) fn select<T>(mut candidates: Vec<T>, needle: &str, name: impl Fn(&T) -> &str) -> Result<Option<T>, Vec<T>> {
+    let Some(best) = candidates.iter().filter_map(|candidate| rank(name(candidate), needle)).min() else {
+        return Ok(None);
+    };
+    candidates.retain(|candidate| rank(name(candidate), needle) == Some(best));
+    candidates.sort_by(|left, right| name(left).cmp(name(right)));
     match candidates.len() {
         0 => Ok(None),
         1 => Ok(candidates.pop()),
@@ -31,9 +49,9 @@ mod tests {
     }
 
     #[test]
-    fn shortest_substring_wins_independently_of_order() {
+    fn prefixes_then_shortest_wins_independently_of_order() {
         for names in [vec!["foobar", "myfoo"], vec!["myfoo", "foobar"]] {
-            assert_eq!(select(names, "foo", |s| s), Ok(Some("myfoo")));
+            assert_eq!(select(names, "foo", |s| s), Ok(Some("foobar")));
         }
         assert_eq!(select(vec!["fooabc", "foo猫猫"], "foo", |s| s), Ok(Some("foo猫猫")));
     }

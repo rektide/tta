@@ -48,7 +48,13 @@ impl Ssh {
         ensure!(host == &ssh.destination, "SSH destination differs from request context");
         Ok(())
     }
-    fn run_probe(&mut self, request: &ReadRequest, step: Option<registry::Step>) -> Result<probe::Reply> {
+    fn run_probe(
+        ssh: &crate::ssh::Ssh,
+        limits: crate::capture::Limits,
+        observations: &mut Vec<Record>,
+        request: &ReadRequest,
+        step: Option<registry::Step>,
+    ) -> Result<probe::Reply> {
         // Runtime owns nonce generation. Pure directives/codecs have no RNG or I/O.
         let mut nonce = [0; 16];
         std::fs::File::open("/dev/urandom")?.read_exact(&mut nonce)?;
@@ -57,11 +63,11 @@ impl Ssh {
             Some(step) => probe::Probe::registry(request.clone(), step.clone(), token)?,
             None => probe::Probe::new(request.clone(), token)?,
         };
-        let command = self.ssh.command(&probe.shell()?, false)?;
-        let captured = crate::capture::run(&mut crate::command::process(&command), self.limits).context("spawn/capture SSH read probe");
+        let command = ssh.command(&probe.shell()?, false)?;
+        let captured = crate::capture::run(&mut crate::command::process(&command), limits).context("spawn/capture SSH read probe");
         match captured {
             Err(error) => {
-                self.observations.push(Record {
+                observations.push(Record {
                     request: request.clone(),
                     step,
                     output: None,
@@ -79,7 +85,7 @@ impl Ssh {
                 match decoded {
                     Ok(decoded) => {
                         let reply = decoded.reply.clone();
-                        self.observations.push(Record {
+                        observations.push(Record {
                             request: request.clone(),
                             step,
                             output: Some(output),
@@ -88,7 +94,7 @@ impl Ssh {
                         Ok(reply)
                     }
                     Err(error) => {
-                        self.observations.push(Record {
+                        observations.push(Record {
                             request: request.clone(),
                             step,
                             output: Some(output),
@@ -112,19 +118,44 @@ impl Ssh {
 }
 
 impl Observer for Ssh {
+    fn observe_batch(&mut self, requests: &[ReadRequest]) -> Vec<Result<Observation>> {
+        let Some((sessions, projects)) = super::selection_batch(requests) else {
+            return requests.iter().map(|request| self.observe(request)).collect();
+        };
+        let checked: Vec<_> = projects.iter().map(|request| self.guard.check(request).map(|()| request)).collect();
+        let (ssh, limits) = (self.ssh.clone(), self.limits);
+        std::thread::scope(|scope| {
+            let projects = scope.spawn(move || {
+                let mut records = Vec::new();
+                let results = checked
+                    .into_iter()
+                    .map(|request| match Self::run_probe(&ssh, limits, &mut records, request?, None)? {
+                        probe::Reply::Observation(observation) => Ok(observation),
+                        _ => unreachable!("request-bound decoder"),
+                    })
+                    .collect::<Vec<_>>();
+                (results, records)
+            });
+            let sessions = self.observe(sessions);
+            let (projects, records) = projects.join().expect("project reader panicked");
+            self.observations.extend(records);
+            std::iter::once(sessions).chain(projects).collect()
+        })
+    }
+
     fn observe(&mut self, request: &ReadRequest) -> Result<Observation> {
         self.guard.check(request)?;
         let observation = if let ReadKind::Registry { path } = &request.kind {
             let mut task = registry::Task::new(path.clone())?;
             while let Some(step) = task.step().cloned() {
-                let probe::Reply::Registry(reply) = self.run_probe(request, Some(step.clone()))? else {
+                let probe::Reply::Registry(reply) = Self::run_probe(&self.ssh, self.limits, &mut self.observations, request, Some(step.clone()))? else {
                     unreachable!("request-bound decoder")
                 };
                 task.accept(&step, reply)?;
             }
             Observation::Registry(task.result().expect("completed registry acquisition").clone())
         } else {
-            let probe::Reply::Observation(observation) = self.run_probe(request, None)? else {
+            let probe::Reply::Observation(observation) = Self::run_probe(&self.ssh, self.limits, &mut self.observations, request, None)? else {
                 unreachable!("request-bound decoder")
             };
             observation

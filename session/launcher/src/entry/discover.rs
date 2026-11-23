@@ -1,23 +1,22 @@
-//! Chart-owned project discovery: root scope, remaining-root cursor, guarded
+//! Chart-owned project discovery: root scope, guarded
 //! physical ranking and creation preparation. The pure `projects` primitives
 //! are reused deliberately; this task never schedules I/O, returns a request
 //! or chooses a successor state — the executable chart owns the course.
-use std::collections::VecDeque;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use super::{
     action::{CreationSite, ProjectRef, ProjectRoute},
-    protocol::{DefaultNeeds, DestinationEvidence, EntryError, EntryIntent, GeneratorDefaults, ReadRequest, RootSlot},
+    protocol::{DefaultNeeds, DestinationEvidence, EntryError, EntryIntent, GeneratorDefaults, ObservationFailure, ReadRequest, RootSlot},
     select::WorkspaceCatalog,
 };
 
-/// The discovery task's owned state: parsed scope, the remaining-root cursor
-/// and the accepted inventories with their requests, in request order.
+/// Root replies can arrive in any order. Settle them in configured slot order.
 pub(super) struct Task {
     fragment: String,
     indices: Vec<usize>,
     qualified: bool,
-    remaining: VecDeque<usize>,
+    replies: BTreeMap<usize, (ReadRequest, Result<crate::ProjectInventory, ObservationFailure>)>,
     inventories: Vec<crate::ProjectInventory>,
     requests: Vec<ReadRequest>,
 }
@@ -26,7 +25,7 @@ impl Task {
     pub(super) fn new(scope: crate::projects::Scope<'_>) -> Self {
         Self {
             fragment: scope.fragment.to_owned(),
-            remaining: scope.indices.iter().copied().collect(),
+            replies: BTreeMap::new(),
             indices: scope.indices,
             qualified: scope.qualified,
             inventories: Vec::new(),
@@ -54,36 +53,33 @@ impl Task {
         &self.inventories
     }
 
-    /// Next required root the chart must observe: one-based slot plus the
-    /// exact configured path the observation must answer.
-    pub(super) fn next_root(&self, roots: &[PathBuf]) -> Option<(RootSlot, PathBuf)> {
-        self.remaining.front().map(|&index| (RootSlot(index + 1), roots[index].clone()))
+    pub(super) fn accept(&mut self, slot: RootSlot, request: ReadRequest, result: Result<crate::ProjectInventory, ObservationFailure>) {
+        assert!(self.replies.insert(slot.0 - 1, (request, result)).is_none());
     }
 
-    /// Accept one complete root inventory, validating the accumulated prefix
-    /// through the pure source primitive (request binding, absolute physical
-    /// paths, unique immediate basenames). Returns whether more required
-    /// roots remain. A malformed inventory is a native stop, never absence.
-    pub(super) fn accept(&mut self, roots: &[PathBuf], request: ReadRequest, inventory: crate::ProjectInventory) -> Result<bool, EntryError> {
-        let mut accepted = self.inventories.clone();
-        accepted.push(inventory);
-        crate::projects::sources(roots, &self.indices, &accepted).map_err(EntryError::Discovery)?;
-        let _ = self
-            .remaining
-            .pop_front()
-            .expect("the chart issues a projects request only while a root remains");
-        self.inventories = accepted;
-        self.requests.push(request);
-        Ok(!self.remaining.is_empty())
+    fn sources(&mut self, roots: &[PathBuf]) -> Result<Vec<crate::ProjectSource>, EntryError> {
+        for index in &self.indices {
+            let (request, result) = self.replies.remove(index).expect("all scoped roots answered");
+            self.inventories.push(result.map_err(|source| EntryError::Observation {
+                request: Box::new(request.clone()),
+                source,
+            })?);
+            self.requests.push(request);
+        }
+        crate::projects::sources(roots, &self.indices, &self.inventories).map_err(EntryError::Discovery)
     }
 }
 
 /// Guarded physical ranking over ALL required roots. Distinct physical
 /// directories tie ambiguously; equivalent routes share one identity with a
 /// deterministic chosen route and every observed route retained.
-pub(super) fn rank(roots: &[PathBuf], selector: &str, task: &Task) -> Result<Option<ProjectRef>, EntryError> {
-    let sources = crate::projects::sources(roots, task.indices(), task.inventories()).map_err(EntryError::Discovery)?;
-    match crate::projects::select(&sources, selector, task.fragment()).map_err(EntryError::Discovery)? {
+pub(super) fn rank(roots: &[PathBuf], selector: &str, task: &mut Task, session_rank: Option<crate::matching::Rank>) -> Result<Option<ProjectRef>, EntryError> {
+    let sources = task.sources(roots)?;
+    let eligible = sources
+        .iter()
+        .filter(|source| session_rank.is_none_or(|best| crate::matching::rank(&source.name, task.fragment()).is_some_and(|rank| rank < best)))
+        .collect();
+    match crate::projects::select_candidates(eligible, selector, task.fragment()).map_err(EntryError::Discovery)? {
         Some(chosen) => {
             let routes: Vec<ProjectRoute> = sources
                 .iter()

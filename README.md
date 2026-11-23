@@ -172,7 +172,7 @@ board; closed tickets remain the delivery history behind each row.
 
 | Surface | Available now | Edge |
 | --- | --- | --- |
-| **Find and return to work** | Session-first [matching](#matching-and-failure-behavior) — literal name, workspace alias, shortest substring; rootless session hits; [multiple ordered project roots](#environment-configuration) with `@N/name` selectors and identity-aware [Zsh completion](#zim--zsh-completion) | — |
+| **Find and return to work** | Concurrent session and project [matching](#matching-and-failure-behavior) — exact, prefix, then substring; rootless session hits; [multiple ordered project roots](#environment-configuration) with `@N/name` selectors and identity-aware [Zsh completion](#zim--zsh-completion) | — |
 | **Open another view; switch work** | Plain inside and outside entry give [independent window selection](#how-we-use-tmux) over shared processes; explicit shared selection; orphan aliases, custom prefix and last-view survival | Inside switching follows tmux's current-client rule, not authoritative [input-origin identity](#action-matrix) |
 | **Create and start a project** | Configured [scaffold-on-miss](#scaffolding-missing-projects) with named adapters and native generator options; literal startup argv/cwd; [initial window naming](#grouped-satellites-startup-argv-and-initial-directory) | Delivered; a future generator need is a new bounded ticket |
 | **Enter work on another host** | [SSH target-local observation](#ssh-targets) and real terminal handoff — the target needs tmux, not installed tta | Remote-carrier and socket-tunnel siblings are optional directions pending a consumer-grounded relevance decision, not requirements of shipped SSH |
@@ -585,27 +585,27 @@ Work anchor: `tta-zsh-completion`.
 
 ## How a fragment becomes an action
 
-After the [desktop window shortcut](#return-to-a-desktop-window), tmux matching is
-**sessions first: exact raw name, then exact workspace alias, then shortest substring.**
+After the [desktop window shortcut](#return-to-a-desktop-window), tta checks
+tmux sessions and configured project directories concurrently. It ranks
+**exact names first, then prefixes, then interior substrings**.
 
 ```mermaid
 flowchart TD
-    resolveSession["entry::select::resolve_session(catalog, intent)?<br/>Ambiguity/error exits before continuation"] --> sessionMatch{"Workspace match?"}
-    sessionMatch -->|Some| enterSession["Attach, switch, or create satellite"]
-    sessionMatch -->|None| resolveProject["matching::select(projects, fragment)?<br/>Ambiguity/error exits before continuation"]
-    resolveProject --> projectMatch{"Project returned?"}
-    projectMatch -->|Some| createSession["Create session and enter"]
-    projectMatch -->|None| generatorReady{"Scaffold active and configured?"}
+    sessionInventory["Read tmux sessions"] --> rankCandidates{"Best match?"}
+    projectInventory["Read configured project roots concurrently"] --> rankCandidates
+    rankCandidates -->|Session| enterSession["Attach, switch, or create satellite"]
+    rankCandidates -->|Project| createSession["Create session and enter"]
+    rankCandidates -->|No match| generatorReady{"Scaffold active and configured?"}
     generatorReady -->|Yes| generateProject["Validate name and target; generate project"]
     generateProject --> createSession
     generatorReady -->|No| missingProject["Report missing project"]
 ```
 
-For example, `tta foo` selects session `foo` ahead of `foobar`. With no exact
-match, `myfoo` wins over `foobar` because its name is shorter. Length is measured
-in Unicode characters; ties between shortest names (such as `afoo` and `zfoo`)
-remain ambiguous and report only those tied candidates. A directory named `foo`
-does not override either session result.
+For example, `tta eed` chooses the exact project directory `~/src/eed` over a
+running session called `yeedrawn`. A prefix such as `eed-tools` also beats
+`yeedrawn`. Within a match class, the shortest name wins (counting Unicode
+characters). Sessions win ties against projects; ties between distinct
+workspaces or between distinct physical directories remain ambiguous.
 
 Satellite aliases participate at their logical name's length: `_foo-42` offers
 `foo`. Equal winners in one **actual tmux group** are one workspace; equal winners
@@ -616,7 +616,7 @@ guards, numeric stripping, deterministic group representatives and pure stages.
 
 ### Matching and failure behavior
 
-#### Session search comes first
+#### Session and project search
 
 Matching is case-sensitive. An absent server or one with no sessions is an empty
 inventory. Existing sessions with non-tmux-safe names (`.`, `:`, control
@@ -625,18 +625,19 @@ tolerated: they stay matchable, enterable and completable, because tta targets
 existing sessions by canonical ID, never by name. Only genuine inventory
 corruption (empty names, duplicate IDs or names) stops the read. Permission,
 protocol, decoding, and other lookup errors stop the
-operation; they do not become permission to create a workspace. Session
-ambiguity stops before directory search. An existing-session match needs no
-project root or HOME, though registry/choice validation still happens first.
+operation; they do not become permission to create a workspace. An exact
+session match does not depend on project-root results, and a session can still
+match when no project roots are configured. Registry/choice validation still
+happens first.
 
-#### Directory search is the fallback
+#### Project directories
 
 Only immediate directories under the configured roots qualify. Directory
 symlinks count under their entry basename; files, dangling symlinks, deeper
 descendants, and non-UTF-8 names do not. Filesystem inspection errors stop the
 search. Missing or empty fragments are errors. Quote shell metacharacters and
 use `--` before a leading-`-` fragment: names are neither globs nor regexes.
-Across several roots the shortest matching basename wins globally; equal
+Across several roots the best matching basename wins globally; equal
 winners collapse to one selection only when their canonical physical directory
 is the same, otherwise tta reports the `@N/name` selectors that name each
 configured root slot.
@@ -1062,7 +1063,7 @@ project-entry habit: find a project, resume its workspace, or create one and
 enter it. Its `dta` function finds directories under `~/${PROJECTS_DIR:-src}`,
 starts an editor, and attaches through a per-directory `.dtach.sock`.
 
-tta carries that habit into tmux: session-first discovery, shared-window groups,
+tta carries that habit into tmux: name-based discovery, shared-window groups,
 same-client switching, configurable project generation, and reusable launch
 plans. It retains `PROJECTS_DIR` compatibility; tmux's defaults or explicit
 startup argv choose the program to run.

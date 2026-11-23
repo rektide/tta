@@ -21,7 +21,7 @@ use protocol::*;
 pub struct EntryAttempt {
     control: Control,
     data: AttemptData,
-    pending: Option<ReadRequest>,
+    pending: Vec<ReadRequest>,
     effects: EffectState,
     journal: Vec<AttemptRecord>,
     sequence: u64,
@@ -60,6 +60,7 @@ struct AttemptData {
     selection: Option<select::WorkspaceCatalog>,
     workspace: Option<select::WorkspaceMatch>,
     discovery: Option<discover::Task>,
+    discovery_scope_error: Option<crate::ResolveError>,
     project: Option<action::ProjectRef>,
     creation: Option<discover::Creation>,
     validated_generator: Option<crate::scaffold::Validated>,
@@ -119,6 +120,7 @@ impl EntryAttempt {
                 selection: None,
                 workspace: None,
                 discovery: None,
+                discovery_scope_error: None,
                 project: None,
                 creation: None,
                 validated_generator: None,
@@ -129,7 +131,7 @@ impl EntryAttempt {
                 bound: None,
                 outcome: None,
             },
-            pending: None,
+            pending: Vec::new(),
             effects: EffectState::default(),
             journal: Vec::new(),
             sequence: 0,
@@ -159,6 +161,7 @@ impl EntryAttempt {
                 selection: None,
                 workspace: None,
                 discovery: None,
+                discovery_scope_error: None,
                 project: None,
                 creation: None,
                 validated_generator: None,
@@ -169,7 +172,7 @@ impl EntryAttempt {
                 bound: None,
                 outcome: None,
             },
-            pending: None,
+            pending: Vec::new(),
             effects: EffectState::default(),
             journal: Vec::new(),
             sequence: 0,
@@ -181,7 +184,7 @@ impl EntryAttempt {
     /// Inspection is inert: no actor creation, emission drain, materialization,
     /// trace or native handler call happens here.
     pub fn waiting(&self) -> Waiting<'_> {
-        if let Some(request) = &self.pending {
+        if let Some(request) = self.pending.first() {
             return Waiting::Read(request);
         }
         if let Some(effect) = &self.effects.requested {
@@ -199,6 +202,12 @@ impl EntryAttempt {
             "chart must suspend at an external boundary, not {leaf}"
         );
         Waiting::Planned(self.data.plan.as_ref().expect("planned artifact"))
+    }
+
+    /// Current read batch. `waiting()` exposes its first request for serial
+    /// drivers; any request in the batch may be answered first.
+    pub fn pending_reads(&self) -> &[ReadRequest] {
+        &self.pending
     }
 
     pub fn snapshot(&self) -> AttemptSnapshot {
@@ -220,9 +229,22 @@ impl EntryAttempt {
     pub fn advance(&mut self, event: Event) -> Result<(), ProtocolError> {
         match event {
             Event::Observed(completion) => {
-                check_completion(self.pending.as_ref(), &completion)?;
-                let request = self.pending.take().expect("checked pending request");
+                let index = self.pending.iter().position(|request| request.id == completion.request.id).unwrap_or(0);
+                check_completion(self.pending.get(index), &completion)?;
+                let request = self.pending.remove(index);
                 self.journal.push(AttemptRecord::ReadAccepted(request.id));
+                if let ReadKind::Projects { slot, .. } = request.kind {
+                    let result = completion.result.map(|observation| match observation {
+                        Observation::Projects(inventory) => inventory,
+                        _ => unreachable!("checked project observation shape"),
+                    });
+                    self.data.discovery.as_mut().expect("scoped discovery task").accept(slot, request, result);
+                    if self.pending.is_empty() {
+                        self.send(ControlEvent::Observed);
+                    }
+                    self.pump();
+                    return Ok(());
+                }
                 match completion.result {
                     Ok(Observation::Context(facts)) => {
                         self.data.facts = Some(facts);
@@ -259,7 +281,9 @@ impl EntryAttempt {
                             Ok(catalog) => match purpose {
                                 SessionReadPurpose::Selection => {
                                     self.data.selection = Some(catalog);
-                                    self.send(ControlEvent::Observed);
+                                    if self.pending.is_empty() {
+                                        self.send(ControlEvent::Observed);
+                                    }
                                 }
                                 SessionReadPurpose::BindAction => {
                                     self.data.binding = Some(catalog);
@@ -271,13 +295,7 @@ impl EntryAttempt {
                             Err(error) => self.stop(error),
                         }
                     }
-                    Ok(Observation::Projects(inventory)) => {
-                        let task = self.data.discovery.as_mut().expect("a projects reply answers a scoped discovery task");
-                        match task.accept(&self.data.intent.roots, request, inventory) {
-                            Ok(more_roots) => self.send(ControlEvent::ObservedProjects { more_roots }),
-                            Err(error) => self.stop(error),
-                        }
-                    }
+                    Ok(Observation::Projects(_)) => unreachable!("project replies handled above"),
                     Ok(Observation::Destination(evidence)) => match request.destination_purpose() {
                         DestinationPurpose::Preparation => {
                             let path = self
@@ -420,7 +438,7 @@ impl EntryAttempt {
                     return Err(ProtocolError::Finished);
                 }
                 let boundary = self.control.leaf().into();
-                self.pending = None;
+                self.pending.clear();
                 // A requested-but-undispatched effect is simply not dispatched;
                 // an in-flight one keeps its uncertainty in the knowledge snapshot.
                 let effects = self.effects.knowledge();
@@ -442,7 +460,7 @@ impl EntryAttempt {
     fn stop(&mut self, error: EntryError) {
         let boundary = self.control.leaf().into();
         let effects = self.effects.knowledge();
-        self.pending = None;
+        self.pending.clear();
         self.effects.requested = None;
         self.data.outcome = Some(AttemptOutcome::Stopped {
             boundary,
@@ -459,7 +477,7 @@ impl EntryAttempt {
                 // `completed` has no entry directive; materialize its outcome
                 // from the recorded receipts.
                 if self.data.outcome.is_none()
-                    && self.pending.is_none()
+                    && self.pending.is_empty()
                     && self.effects.requested.is_none()
                     && self.effects.in_flight.is_none()
                     && self.control.leaf() == "completed"
@@ -473,7 +491,7 @@ impl EntryAttempt {
             }
             for directive in directives {
                 assert!(
-                    self.pending.is_none() && self.effects.requested.is_none() && self.effects.in_flight.is_none() && self.data.outcome.is_none(),
+                    self.pending.is_empty() && self.effects.requested.is_none() && self.effects.in_flight.is_none() && self.data.outcome.is_none(),
                     "directive after an external boundary"
                 );
                 self.journal.push(AttemptRecord::Directive(directive));
@@ -539,49 +557,20 @@ impl EntryAttempt {
                 data.generator = prepare::generator(&data.registry, &data.generator_choice)?;
                 Some(ControlEvent::Validated)
             }
-            ReadSelectionSessions => {
+            ReadCandidates => {
+                match crate::projects::scope(&data.intent.selector, &data.intent.roots) {
+                    Ok(scope) => data.discovery = Some(discover::Task::new(scope)),
+                    Err(error) => data.discovery_scope_error = Some(error),
+                }
                 self.issue_sessions(SessionReadPurpose::Selection);
+                if let Some(task) = &self.data.discovery {
+                    for index in task.indices().to_vec() {
+                        self.issue_projects(RootSlot(index + 1), self.data.intent.roots[index].clone());
+                    }
+                }
                 None
             }
-            RankSessions => {
-                let found = select::resolve_session(data.selection.as_ref().expect("selection inventory"), &data.intent)?;
-                // The uniqueness guard has returned successfully BEFORE sending
-                // either continuation. Ambiguity cannot reach project fallback.
-                Some(match found {
-                    Some(workspace) => {
-                        data.workspace = Some(workspace);
-                        ControlEvent::Unique
-                    }
-                    None => ControlEvent::Empty,
-                })
-            }
-            ScopeProjects => {
-                let scope = crate::projects::scope(&data.intent.selector, &data.intent.roots).map_err(EntryError::Discovery)?;
-                data.discovery = Some(discover::Task::new(scope));
-                Some(ControlEvent::Scoped)
-            }
-            ReadProjects => {
-                let (slot, root) = data
-                    .discovery
-                    .as_ref()
-                    .expect("scoped discovery task")
-                    .next_root(&data.intent.roots)
-                    .expect("the chart re-enters the read state only while a root remains");
-                self.issue_projects(slot, root);
-                None
-            }
-            RankProjects => {
-                // All required roots are complete; missing root evidence can
-                // never have supplied absence to reach this directive.
-                let task = data.discovery.as_ref().expect("scoped discovery task");
-                Some(match discover::rank(&data.intent.roots, &data.intent.selector, task)? {
-                    Some(project) => {
-                        data.project = Some(project);
-                        ControlEvent::ProjectUnique
-                    }
-                    None => ControlEvent::ProjectEmpty,
-                })
-            }
+            RankCandidates => Some(Self::rank_candidates(data)?),
             PrepareStart => {
                 data.plan = Some(prepare::start_project(
                     data.target.as_ref().expect("bound context"),
@@ -771,8 +760,37 @@ impl EntryAttempt {
         })
     }
 
+    fn rank_candidates(data: &mut AttemptData) -> Result<ControlEvent, EntryError> {
+        use crate::{ResolveError, matching::Rank};
+        let (session_rank, session) = select::resolve_session(data.selection.as_ref().expect("selection inventory"), &data.intent);
+        let workspace = |data: &mut AttemptData, workspace: Result<Option<select::WorkspaceMatch>, EntryError>| {
+            data.workspace = workspace?;
+            Ok(ControlEvent::Unique)
+        };
+        // No project can outrank an exact session selector (raw or alias).
+        if session_rank == Some(Rank::Exact) {
+            return workspace(data, session);
+        }
+        let Some(task) = data.discovery.as_mut() else {
+            let scope_error = data.discovery_scope_error.take().expect("project scope error");
+            return if matches!(scope_error, ResolveError::MissingRoot) && session_rank.is_some() {
+                workspace(data, session)
+            } else {
+                Err(EntryError::Discovery(scope_error))
+            };
+        };
+        let unqualified_session = session_rank.filter(|_| !task.qualified());
+        if let Some(project) = discover::rank(&data.intent.roots, &data.intent.selector, task, unqualified_session)? {
+            data.project = Some(project);
+            Ok(ControlEvent::ProjectUnique)
+        } else if unqualified_session.is_some() {
+            workspace(data, session)
+        } else {
+            Ok(ControlEvent::ProjectEmpty)
+        }
+    }
+
     fn issue(&mut self, kind: ReadKind) {
-        assert!(self.pending.is_none(), "one outstanding request per attempt");
         self.sequence = self.sequence.checked_add(1).expect("request sequence exhausted");
         let request = ReadRequest {
             id: RequestId {
@@ -784,14 +802,14 @@ impl EntryAttempt {
             kind,
         };
         self.journal.push(AttemptRecord::ReadIssued(request.clone()));
-        self.pending = Some(request);
+        self.pending.push(request);
     }
 
     /// One outstanding effect per attempt; a requested effect is issued once
     /// and waiting never reissues it.
     fn issue_effect(&mut self, kind: EffectKind) {
         assert!(
-            self.pending.is_none() && self.effects.requested.is_none() && self.effects.in_flight.is_none(),
+            self.pending.is_empty() && self.effects.requested.is_none() && self.effects.in_flight.is_none(),
             "one outstanding effect per attempt"
         );
         self.sequence = self.sequence.checked_add(1).expect("effect sequence exhausted");

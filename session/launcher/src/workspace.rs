@@ -1,5 +1,13 @@
 //! Workspace aliases are navigation aids, not evidence of group membership.
 use crate::Session;
+use crate::matching::{Rank, rank};
+
+pub(crate) fn matched_name<'a>(name: &'a str, needle: &str, prefix: &str) -> Option<(Rank, &'a str)> {
+    [name, satellite_alias(name, prefix)]
+        .into_iter()
+        .filter_map(|name| Some((rank(name, needle)?, name)))
+        .min_by_key(|(rank, _)| *rank)
+}
 
 pub fn validate_satellite_prefix(prefix: &str) -> Result<(), crate::ResolveError> {
     if prefix.is_empty() || prefix.contains(['.', ':']) || prefix.chars().any(char::is_control) {
@@ -37,17 +45,10 @@ pub(crate) fn select(sessions: &[Session], needle: &str, prefix: &str) -> Result
     }
     let mut candidates: Vec<_> = sessions
         .iter()
-        .filter_map(|session| {
-            [&*session.name, satellite_alias(&session.name, prefix)]
-                .into_iter()
-                .filter(|name| name.contains(needle))
-                .map(|name| name.chars().count())
-                .min()
-                .map(|length| (length, session.clone()))
-        })
+        .filter_map(|session| Some((matched_name(&session.name, needle, prefix)?.0, session.clone())))
         .collect();
-    if let Some(shortest) = candidates.iter().map(|(length, _)| *length).min() {
-        candidates.retain(|(length, _)| *length == shortest);
+    if let Some(best) = candidates.iter().map(|(rank, _)| *rank).min() {
+        candidates.retain(|(rank, _)| *rank == best);
     }
     candidates.sort_by(|(_, a), (_, b)| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     let mut workspaces: Vec<Session> = Vec::new();

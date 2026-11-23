@@ -7,14 +7,13 @@ use tta_launcher::{
 };
 
 #[test]
-fn sessions_win_without_root_reads_and_shortest_ambiguity_is_guarded() {
+fn rootless_sessions_win_and_shortest_ambiguity_is_guarded() {
     let tmp = common::scratch_dir("tta-select-");
     for (names, selected) in [
         (vec!["project", "project-two"], "project"),
         (vec!["long-project", "project-two"], "project-two"),
     ] {
         let mut input = input(tmp.path(), "project");
-        input.intent.roots = vec![tmp.path().join("nonexistent")];
         input.intent.view = ViewPreference::Shared;
         let attempt = prepare(input, sessions(&names));
         assert!(matches!(plan(&attempt).decision(), EntryDecision::EnterView { view, .. } if view.fingerprint.name == selected));
@@ -33,6 +32,34 @@ fn sessions_win_without_root_reads_and_shortest_ambiguity_is_guarded() {
     let attempt = prepare(input(tmp.path(), "missing"), vec![]);
     assert!(matches!(cause(&attempt), EntryError::Discovery(ResolveError::MissingRoot)));
     assert!(matches!(EntryAttempt::start(input(tmp.path(), "")), Err(InputError::EmptySelector)));
+}
+
+#[test]
+fn project_and_session_candidates_compete_by_match_quality() {
+    let tmp = common::scratch_dir("tta-rank-");
+    for name in ["eed", "foo-long", "tie-long", "other-frag"] {
+        std::fs::create_dir(tmp.path().join(name)).unwrap();
+    }
+    for (selector, names, project, expected) in [
+        ("eed", vec!["yeedrawn"], true, "eed"),
+        ("eed", vec!["yeedrawn", "zeedrawn"], true, "eed"),
+        ("eed", vec!["eed"], false, "eed"),
+        ("eed", vec!["_eed-42"], false, "_eed-42"),
+        ("foo", vec!["xfoo"], true, "foo-long"),
+        ("foo", vec!["food"], false, "food"),
+        ("tie", vec!["tie-more"], false, "tie-more"),
+        ("frag", vec!["xfrag"], false, "xfrag"),
+    ] {
+        let mut input = input(tmp.path(), selector);
+        input.intent.roots = vec![tmp.path().into()];
+        input.intent.view = ViewPreference::Shared;
+        let attempt = prepare(input, sessions(&names));
+        match plan(&attempt).decision() {
+            EntryDecision::StartProject { project: chosen, .. } => assert!(project && chosen.name == expected),
+            EntryDecision::EnterView { view, .. } => assert!(!project && view.fingerprint.name == expected),
+            other => panic!("unexpected decision: {other:?}"),
+        }
+    }
 }
 
 #[test]

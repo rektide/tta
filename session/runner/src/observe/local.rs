@@ -148,6 +148,18 @@ impl<'a> Local<'a> {
 }
 
 impl Observer for Local<'_> {
+    fn observe_batch(&mut self, requests: &[ReadRequest]) -> Vec<Result<Observation>> {
+        let Some((sessions, projects)) = super::selection_batch(requests) else {
+            return requests.iter().map(|request| self.observe(request)).collect();
+        };
+        let checked: Vec<_> = projects.iter().map(|request| self.guard.check(request).map(|()| request)).collect();
+        std::thread::scope(|scope| {
+            let projects = scope.spawn(|| checked.into_iter().map(|request| observe_projects(request?)).collect::<Vec<_>>());
+            let sessions = self.observe(sessions);
+            std::iter::once(sessions).chain(projects.join().expect("project reader panicked")).collect()
+        })
+    }
+
     fn observe(&mut self, request: &ReadRequest) -> Result<Observation> {
         self.guard.check(request)?;
         let observation = match &request.kind {
@@ -176,11 +188,7 @@ impl Observer for Local<'_> {
                 }
             }
             ReadKind::Sessions { endpoint, program, .. } => Observation::Sessions(self.sessions.inventory(program, &endpoint.socket)?),
-            ReadKind::Projects { root, filter, .. } => {
-                let mut inventory = super::filesystem::project_inventory(root, filter)?;
-                inventory.entries.sort_by(|a, b| a.name.cmp(&b.name));
-                Observation::Projects(inventory)
-            }
+            ReadKind::Projects { .. } => observe_projects(request)?,
             ReadKind::Destination { path, .. } => Observation::Destination(super::filesystem::destination_state(path)?),
             ReadKind::GeneratorDefaults { cwd, needs } => Observation::Defaults(defaults(cwd, *needs)?),
             ReadKind::ProjectIdentity { route } => {
@@ -201,6 +209,15 @@ impl Observer for Local<'_> {
         self.guard.accept(&observation)?;
         Ok(observation)
     }
+}
+
+fn observe_projects(request: &ReadRequest) -> Result<Observation> {
+    let ReadKind::Projects { root, filter, .. } = &request.kind else {
+        unreachable!()
+    };
+    let mut inventory = super::filesystem::project_inventory(root, filter)?;
+    inventory.entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Observation::Projects(inventory))
 }
 
 fn defaults(cwd: &Path, needs: DefaultNeeds) -> Result<GeneratorDefaults> {

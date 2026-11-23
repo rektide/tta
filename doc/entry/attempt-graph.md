@@ -8,6 +8,8 @@ author: model:openai/gpt-6.1-sol#high
 date: 2026-11-09
 updated: {by: "model:openai/gpt-6.1-sol#high", at: 2026-11-10}
 sources:
+  - resource: "opencode://ses_df47fc663ffe4AkHusPfFEYLTT"
+    title: Regenerate the chart for batched candidate reads and joint ranking
   - resource: opencode://ses_e38d2e6e8ffeixqmPPpKz3zUQ8
     title: Regenerate the unchanged structural graph after settling Auto to independent inside and outside; explain the view-policy directive's changed default
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
@@ -36,9 +38,8 @@ executable definition the CLI, SSH path and embedded consumers drive. The
 [discovery](/design/entry/discovery0.glm53m.md) and
 [hosts](/design/entry/hosts0.gpt61sol.md) reports plus the
 [cutover receipt](/design/entry/cutover1.gpt61sol.md) record how it was
-delivered and accepted. The chart runs from target binding through machine-owned
-project scope, a per-root read loop with explicit self-reentry, guarded physical
-ranking, the creation-preparation ladder (policy → destination absence →
+delivered and accepted. The chart runs from target binding through the candidate
+read batch, guarded joint ranking, the creation-preparation ladder (policy → destination absence →
 adapter validation → required defaults → one materialization), fresh binding
 with operation-specific evidence reads, and delivery into export or the effect
 run states — each with requested/in-flight substates, honest partial knowledge
@@ -83,11 +84,8 @@ flowchart TD
     registry_read["registry_read<br/>active.bind_target.registry_read<br/>emit read_registry"]
     bind_registry["bind_registry<br/>active.bind_target.bind_registry<br/>emit validate_registry"]
     select["select<br/>active.select<br/>compound"]
-    sessions_read["sessions_read<br/>active.select.sessions_read<br/>emit read_selection_sessions"]
-    sessions_rank["sessions_rank<br/>active.select.sessions_rank<br/>emit rank_sessions"]
-    project_scope["project_scope<br/>active.select.project_scope<br/>emit scope_projects"]
-    projects_read["projects_read<br/>active.select.projects_read<br/>emit read_projects"]
-    projects_rank["projects_rank<br/>active.select.projects_rank<br/>emit rank_projects"]
+    candidates_read["candidates_read<br/>active.select.candidates_read<br/>emit read_candidates"]
+    candidates_rank["candidates_rank<br/>active.select.candidates_rank<br/>emit rank_candidates"]
     prepare_view["prepare_view<br/>active.prepare_view<br/>compound"]
     view_policy["view_policy<br/>active.prepare_view.view_policy<br/>emit settle_view"]
     open_view["open_view<br/>active.prepare_view.open_view<br/>emit plan_open_view"]
@@ -137,15 +135,11 @@ flowchart TD
     endpoint_read -->|observed| registry_read
     registry_read -->|observed| bind_registry
     bind_registry -->|validated| select
-    select -.->|initial| sessions_read
-    sessions_read -->|observed| sessions_rank
-    sessions_rank -->|unique| prepare_view
-    sessions_rank -->|empty| project_scope
-    project_scope -->|scoped| projects_read
-    projects_read -->|observed_projects, 1: more_roots, reenter| projects_read
-    projects_read -->|observed_projects, 2: otherwise| projects_rank
-    projects_rank -->|project_unique| prepare_start
-    projects_rank -->|project_empty| prepare_create
+    select -.->|initial| candidates_read
+    candidates_read -->|observed| candidates_rank
+    candidates_rank -->|unique| prepare_view
+    candidates_rank -->|project_unique| prepare_start
+    candidates_rank -->|project_empty| prepare_create
     prepare_view -.->|initial| view_policy
     view_policy -->|view_policy, 1: independent| open_view
     view_policy -->|view_policy, 2: otherwise| enter_view

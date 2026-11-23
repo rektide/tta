@@ -29,6 +29,7 @@ pub enum WorkspaceKey {
 pub enum MatchReason {
     Literal,
     Alias { name: String },
+    Prefix { name: String },
     Substring { name: String },
 }
 
@@ -84,32 +85,35 @@ impl WorkspaceCatalog {
     }
 }
 
-pub(super) fn resolve_session(catalog: &WorkspaceCatalog, intent: &EntryIntent) -> Result<Option<WorkspaceMatch>, EntryError> {
-    // Small pure ranker: exact raw name first; otherwise raw + one-step aliases,
-    // shortest Unicode length, deterministic anchor, then actual-group collapse.
-    // Its ambiguity guard finishes before this function emits Some OR None.
-    let selected =
-        crate::workspace::select(catalog.inventory.sessions(), &intent.selector, &intent.satellite_prefix).map_err(|candidates| EntryError::Ambiguous {
-            selector: intent.selector.clone(),
-            candidates,
-        })?;
-    Ok(selected.map(|session| {
-        let alias = crate::satellite_alias(&session.name, &intent.satellite_prefix);
-        let matched_by = if session.name == intent.selector {
-            MatchReason::Literal
-        } else if alias == intent.selector {
-            MatchReason::Alias { name: alias.into() }
-        } else {
-            let name = [&*session.name, alias]
-                .into_iter()
-                .filter(|name| name.contains(&intent.selector))
-                .min_by_key(|name| name.chars().count())
-                .expect("ranked match");
-            MatchReason::Substring { name: name.into() }
-        };
-        let fingerprint = ViewFingerprint::from(&session);
-        let endpoint = catalog.request.endpoint().clone();
-        WorkspaceMatch {
+pub(super) fn resolve_session(catalog: &WorkspaceCatalog, intent: &EntryIntent) -> (Option<crate::matching::Rank>, Result<Option<WorkspaceMatch>, EntryError>) {
+    use crate::matching::Rank;
+    let selected = crate::workspace::select(catalog.inventory.sessions(), &intent.selector, &intent.satellite_prefix);
+    let session = match selected {
+        Ok(Some(session)) => session,
+        Ok(None) => return (None, Ok(None)),
+        Err(candidates) => {
+            let (rank, _) = crate::workspace::matched_name(&candidates[0].name, &intent.selector, &intent.satellite_prefix).expect("ranked match");
+            return (
+                Some(rank),
+                Err(EntryError::Ambiguous {
+                    selector: intent.selector.clone(),
+                    candidates,
+                }),
+            );
+        }
+    };
+    let (rank, name) = crate::workspace::matched_name(&session.name, &intent.selector, &intent.satellite_prefix).expect("ranked match");
+    let matched_by = match rank {
+        Rank::Exact if session.name == intent.selector => MatchReason::Literal,
+        Rank::Exact => MatchReason::Alias { name: name.into() },
+        Rank::Prefix(_) => MatchReason::Prefix { name: name.into() },
+        Rank::Substring(_) => MatchReason::Substring { name: name.into() },
+    };
+    let fingerprint = ViewFingerprint::from(&session);
+    let endpoint = catalog.request.endpoint().clone();
+    (
+        Some(rank),
+        Ok(Some(WorkspaceMatch {
             work: WorkspaceRef {
                 endpoint: endpoint.clone(),
                 observation: catalog.request.id,
@@ -123,6 +127,6 @@ pub(super) fn resolve_session(catalog: &WorkspaceCatalog, intent: &EntryIntent) 
                 fingerprint,
             },
             request: catalog.request.clone(),
-        }
-    }))
+        })),
+    )
 }

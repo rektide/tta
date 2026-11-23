@@ -284,7 +284,6 @@ mod tests {
                 result: Ok(observation(&request, Scenario::Existing).unwrap()),
             }))
             .unwrap();
-        assert!(matches!(attempt.waiting(), Waiting::Planned(_)));
         assert!(
             attempt
                 .advance(Event::Observed(ReadCompletion {
@@ -293,6 +292,16 @@ mod tests {
                 }))
                 .is_err()
         );
+        while let Waiting::Read(request) = attempt.waiting() {
+            let request = request.clone();
+            attempt
+                .advance(Event::Observed(ReadCompletion {
+                    result: Ok(observation(&request, Scenario::Existing).unwrap()),
+                    request,
+                }))
+                .unwrap();
+        }
+        assert!(matches!(attempt.waiting(), Waiting::Planned(_)));
         // EnterView, not just grouped entry, must stop on changed fresh anchor.
         attempt.advance(Event::Deliver(Delivery::Export)).unwrap();
         let Waiting::Read(request) = attempt.waiting() else { panic!() };

@@ -645,7 +645,7 @@ pub struct AttemptSnapshot {
     pub id: AttemptId,
     pub target: Option<BoundTarget>,
     pub leaf: String,
-    pub pending: Option<ReadRequest>,
+    pub pending: Vec<ReadRequest>,
     /// The outstanding requested or in-flight effect, when one exists.
     pub pending_effect: Option<EffectRequest>,
     pub plan: Option<action::EntryPlan>,

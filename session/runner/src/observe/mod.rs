@@ -13,6 +13,11 @@ use tta_launcher::entry::{
 
 pub trait Observer {
     fn observe(&mut self, request: &ReadRequest) -> Result<Observation>;
+
+    /// Observe a batch in request order, independently where the host supports it.
+    fn observe_batch(&mut self, requests: &[ReadRequest]) -> Vec<Result<Observation>> {
+        requests.iter().map(|request| self.observe(request)).collect()
+    }
 }
 
 /// Keep anyhow's native source/downcast and backtrace ownership. Converting it
@@ -24,16 +29,13 @@ pub struct HostFailure(#[source] pub anyhow::Error);
 /// A task only exposes read completion. In particular this driver has no
 /// delivery/default/generator/view API to accidentally call.
 pub trait ReadTask {
-    fn pending_read(&self) -> Option<&ReadRequest>;
+    fn pending_reads(&self) -> &[ReadRequest];
     fn complete_read(&mut self, completion: ReadCompletion) -> std::result::Result<(), ProtocolError>;
 }
 
 impl ReadTask for EntryAttempt {
-    fn pending_read(&self) -> Option<&ReadRequest> {
-        match self.waiting() {
-            Waiting::Read(request) => Some(request),
-            _ => None,
-        }
+    fn pending_reads(&self) -> &[ReadRequest] {
+        self.pending_reads()
     }
     fn complete_read(&mut self, completion: ReadCompletion) -> std::result::Result<(), ProtocolError> {
         self.advance(Event::Observed(completion))
@@ -41,10 +43,10 @@ impl ReadTask for EntryAttempt {
 }
 
 impl ReadTask for tta_launcher::entry::catalog::CatalogQuery {
-    fn pending_read(&self) -> Option<&ReadRequest> {
+    fn pending_reads(&self) -> &[ReadRequest] {
         match self.waiting() {
-            tta_launcher::entry::catalog::Waiting::Read(request) => Some(request),
-            _ => None,
+            tta_launcher::entry::catalog::Waiting::Read(request) => std::slice::from_ref(request),
+            _ => &[],
         }
     }
     fn complete_read(&mut self, completion: ReadCompletion) -> std::result::Result<(), ProtocolError> {
@@ -53,13 +55,38 @@ impl ReadTask for tta_launcher::entry::catalog::CatalogQuery {
 }
 
 pub fn drive_reads(task: &mut dyn ReadTask, observer: &mut dyn Observer) -> std::result::Result<(), ProtocolError> {
-    while let Some(request) = task.pending_read().cloned() {
-        let result = observer.observe(&request).map_err(|source| ObservationFailure {
-            source: Box::new(HostFailure(source)),
-        });
-        task.complete_read(ReadCompletion { request, result })?;
+    while !task.pending_reads().is_empty() {
+        let requests = task.pending_reads().to_vec();
+        let results = observer.observe_batch(&requests);
+        assert_eq!(requests.len(), results.len(), "one observation result per requested read");
+        for (request, result) in requests.into_iter().zip(results) {
+            // A fatal read can stop the task and invalidate the rest of the batch.
+            if !task.pending_reads().iter().any(|pending| pending.id == request.id) {
+                break;
+            }
+            let result = result.map_err(|source| ObservationFailure {
+                source: Box::new(HostFailure(source)),
+            });
+            task.complete_read(ReadCompletion { request, result })?;
+        }
     }
     Ok(())
+}
+
+/// Split only the entry selection batch into two lanes. Root reads stay in
+/// configured order on one worker, rather than spawning a worker per root.
+fn selection_batch(requests: &[ReadRequest]) -> Option<(&ReadRequest, &[ReadRequest])> {
+    let (sessions, projects) = requests.split_first()?;
+    (!projects.is_empty()
+        && matches!(
+            sessions.kind,
+            ReadKind::Sessions {
+                purpose: SessionReadPurpose::Selection,
+                ..
+            }
+        )
+        && projects.iter().all(|request| matches!(request.kind, ReadKind::Projects { .. })))
+    .then_some((sessions, projects))
 }
 
 /// Pin the host/setup before I/O, then freeze the observed physical cwd once.
