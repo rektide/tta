@@ -6,8 +6,10 @@ resource: /README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-19
-updated: { at: 2026-11-22, by: "model:openai/gpt-6.2-astra" }
+updated: { at: 2026-11-24, by: "model:openai/gpt-6.2-astra" }
 sources:
+  - resource: "opencode://ses_df42fc2f4ffe77hxWU8eTiLYHJ"
+    title: Link the cross-utility Vicinae research from TTA's existing completion and entry workflows
   - resource: "opencode://ses_dfabbe3ceffe5gBH7tkP31gd52"
     title: Add native Umbriel and Niri window lookup, explicit backend selection, and vendor-free native shell handoff
   - resource: "opencode://ses_dfaf39c52ffe3nlytW506YSrsy"
@@ -130,6 +132,8 @@ directly or render as POSIX shell.
 [Attempt lifecycle](doc/entry/README.md#backbone-lifecycle) ·
 [Resolve a unique session](doc/entry/README.md#guarded-session-resolution) ·
 [Full executable chart](doc/entry/attempt-graph.md)
+
+**Design inquiry:** [Using TTA completion and entry from a Vicinae picker](design/desktop/actions/README.md).
 
 ## Architecture at a glance
 
