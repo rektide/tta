@@ -28,5 +28,5 @@ tta-launcher = { path = "session/launcher", version = "=0.10.0", default-feature
 tta-runner = { path = "session/runner", version = "=0.10.0", default-features = false }
 tta-scaffold-rekon = { path = "scaffold/rekon", version = "=0.10.0" }
 tta-scaffold-rekon-native = { path = "scaffold/rekon-native", version = "=0.10.0" }
-winstate = { path = "../winstate", version = "=0.1.0", default-features = false }
-bounded-process-capture = { path = "../winstate/transport/capture", version = "=0.1.0" }
+winstate = { path = "../winstate/interface/api", version = "=0.2.0", default-features = false }
+bounded-process-capture = { path = "../winstate/transport/capture", version = "=0.2.0" }
