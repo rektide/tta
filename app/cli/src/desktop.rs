@@ -138,11 +138,7 @@ mod implementations {
                 args,
                 selector,
                 inventory,
-                |_, _| {
-                    anyhow::bail!(
-                        "cannot export a live Wayland window handle; run tta directly to focus it or use --focus-window=false for a tmux plan"
-                    )
-                },
+                |_, _| anyhow::bail!("cannot export a live Wayland window handle; run tta directly to focus it or use --focus-window=false for a tmux plan"),
                 native_status,
             ),
             #[allow(unreachable_patterns)]
@@ -189,9 +185,7 @@ mod implementations {
         use winstate::umbriel_cli::Error;
         match result {
             Ok(()) => Ok(ExitCode::SUCCESS),
-            Err(Error::Focus(status)) => Ok(ExitCode::from(
-                status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0)) as u8
-            )),
+            Err(Error::Focus(status)) => Ok(ExitCode::from(status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0)) as u8)),
             Err(error) => Err(error.into()),
         }
     }
@@ -247,9 +241,7 @@ pub(super) mod native {
             #[cfg(feature = "niri")]
             Backend::Niri => winstate::niri::Niri::new(focus.socket)?.activate(&focus.id.parse()?)?,
             #[cfg(feature = "umbriel-native")]
-            Backend::Umbriel => {
-                winstate::umbriel::Umbriel::new(focus.socket)?.activate(&winstate::umbriel::WindowId::new(focus.id)?)?
-            }
+            Backend::Umbriel => winstate::umbriel::Umbriel::new(focus.socket)?.activate(&winstate::umbriel::WindowId::new(focus.id)?)?,
             _ => anyhow::bail!("not a native window backend"),
         }
         Ok(ExitCode::SUCCESS)

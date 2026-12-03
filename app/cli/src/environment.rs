@@ -56,8 +56,7 @@ pub(crate) fn configure(mut args: Args) -> Result<Args> {
         && let Some(value) = value("TTA_WINDOW_BACKEND")
     {
         let text = value.to_str().ok_or_else(|| anyhow!("TTA_WINDOW_BACKEND must be UTF-8"))?;
-        args.window_backend = Some(desktop::Backend::from_str(text, false)
-            .map_err(|error| anyhow!("TTA_WINDOW_BACKEND: {error}"))?);
+        args.window_backend = Some(desktop::Backend::from_str(text, false).map_err(|error| anyhow!("TTA_WINDOW_BACKEND: {error}"))?);
     }
     configure_trace(&mut args)?;
     Ok(args)

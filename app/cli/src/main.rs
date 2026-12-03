@@ -23,8 +23,8 @@ use tta_launcher::entry::{
 use tta_runner::execute::local as execute_local;
 use tta_runner::observe::{self, local as read_local};
 
-mod environment;
 mod desktop;
+mod environment;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 enum Backend {
