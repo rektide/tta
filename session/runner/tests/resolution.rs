@@ -55,11 +55,20 @@ fn project_and_session_candidates_compete_by_match_quality() {
         input.intent.view = ViewPreference::Shared;
         let attempt = prepare(input, sessions(&names));
         match plan(&attempt).decision() {
-            EntryDecision::StartProject { project: chosen, .. } => assert!(project && chosen.name == expected),
+            EntryDecision::StartProject { project: chosen, .. } => assert!(project && common_inventory_name(chosen) == expected),
             EntryDecision::EnterView { view, .. } => assert!(!project && view.fingerprint.name == expected),
             other => panic!("unexpected decision: {other:?}"),
         }
     }
+}
+
+/// The name of an inventory-selected project (the runner journeys never
+/// select by path argument).
+fn common_inventory_name(project: &tta_launcher::entry::action::ProjectSelection) -> &str {
+    let tta_launcher::entry::action::ProjectSelection::Inventory(project) = project else {
+        panic!("{project:?}")
+    };
+    &project.name
 }
 
 #[test]
@@ -75,13 +84,14 @@ fn project_exact_shortest_literal_and_immediate_directory_rules() {
         input.intent.roots = vec![root.clone()];
         let attempt = prepare(input, vec![]);
         assert!(
-            matches!(plan(&attempt).decision(), EntryDecision::StartProject { project, session, .. } if project.name == expected && session.name == expected)
+            inventory_project(&attempt).name == expected
+                && matches!(plan(&attempt).decision(), EntryDecision::StartProject { session, .. } if session.name == expected)
         );
     }
     std::fs::create_dir(root.join("project")).unwrap();
     let mut invocation = input(tmp.path(), "project");
     invocation.intent.roots = vec![root.clone()];
-    assert!(matches!(plan(&prepare(invocation, vec![])).decision(), EntryDecision::StartProject { project, .. } if project.name == "project"));
+    assert!(inventory_project(&prepare(invocation, vec![])).name == "project");
     let mut invocation = input(tmp.path(), "nested");
     invocation.intent.roots = vec![root];
     assert!(matches!(

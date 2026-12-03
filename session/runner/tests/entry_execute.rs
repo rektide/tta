@@ -66,6 +66,10 @@ fn orphan() -> tta_launcher::Session {
 }
 
 fn supplied(cwd: &Path, program: &Path, client: ClientEntry) -> EntryAttempt {
+    supplied_selector(cwd, program, client, "project")
+}
+
+fn supplied_selector(cwd: &Path, program: &Path, client: ClientEntry, selector: &str) -> EntryAttempt {
     EntryAttempt::start(Invocation {
         context: SuppliedContext {
             host: "local-fixture".into(),
@@ -75,7 +79,7 @@ fn supplied(cwd: &Path, program: &Path, client: ClientEntry) -> EntryAttempt {
             config: None,
             client,
         },
-        intent: EntryIntent::selector("project"),
+        intent: EntryIntent::selector(selector),
         registry: tta_launcher::scaffold::Config::parse(None, None).unwrap(),
         generator: tta_launcher::scaffold::Choice::Off,
     })
@@ -109,6 +113,55 @@ fn terminal_block_execution_runs_the_complete_cli_queue_once() {
     assert!(calls.iter().any(|arg| arg == "keep-last"), "{calls:?}");
     // One tmux invocation carries the whole queue.
     assert_eq!(calls.iter().filter(|arg| *arg == "new-session").count(), 1);
+}
+
+#[test]
+fn absolute_path_argument_creates_the_session_in_that_directory() {
+    let temp = scratch();
+    let tmux = temp.path().join("tmux");
+    let events = temp.path().join("events");
+    executable(&tmux, &format!("printf '%s\\0' \"$@\" >> {}", events.as_os_str().to_str().unwrap()));
+    // A symlink alias, like ~/ff pointing at a project directory: the given
+    // spelling is the pane route and its basename names the session.
+    let work = temp.path().join("future-fuze");
+    let alias = temp.path().join("ff");
+    std::fs::create_dir(&work).unwrap();
+    std::os::unix::fs::symlink("future-fuze", &alias).unwrap();
+    let selector = alias.to_str().unwrap().to_owned();
+    let mut attempt = supplied_selector(temp.path(), &tmux, ClientEntry::AttachTerminal, &selector);
+    let snapshot = drive_local(&mut attempt, Vec::new(), Delivery::Execute { native: true });
+    let AttemptOutcome::Completed { effects } = snapshot.outcome.as_ref().expect("completed") else {
+        panic!("outcome: {:?}", snapshot.outcome)
+    };
+    assert!(matches!(effects.finished.as_slice(), [(_, EffectReceipt::Terminal { code: Some(0) })]));
+    let calls = recorded(&events);
+    assert!(calls.iter().any(|arg| arg == "new-session"), "{calls:?}");
+    assert!(calls.windows(2).any(|w| w == ["-s".to_owned(), "ff".into()]), "{calls:?}");
+    assert!(calls.windows(2).any(|w| w == ["-c".to_owned(), selector.clone()]), "{calls:?}");
+}
+
+#[test]
+fn missing_path_argument_stops_before_any_tmux_invocation() {
+    let temp = scratch();
+    let tmux = temp.path().join("tmux");
+    let events = temp.path().join("events");
+    executable(&tmux, &format!("printf '%s\\0' \"$@\" >> {}", events.as_os_str().to_str().unwrap()));
+    let selector = temp.path().join("missing").to_str().unwrap().to_owned();
+    let mut attempt = supplied_selector(temp.path(), &tmux, ClientEntry::AttachTerminal, &selector);
+    let snapshot = drive_local(&mut attempt, Vec::new(), Delivery::Execute { native: true });
+    let AttemptOutcome::Stopped { cause, .. } = snapshot.outcome.as_ref().expect("stopped") else {
+        panic!("outcome: {:?}", snapshot.outcome)
+    };
+    assert!(matches!(&**cause, EntryError::Observation { .. }), "{cause:?}");
+    assert!(recorded(&events).is_empty());
+    // A regular file is not a project directory either.
+    let file = temp.path().join("file");
+    std::fs::write(&file, "x").unwrap();
+    let selector = file.to_str().unwrap().to_owned();
+    let mut attempt = supplied_selector(temp.path(), &tmux, ClientEntry::AttachTerminal, &selector);
+    let snapshot = drive_local(&mut attempt, Vec::new(), Delivery::Execute { native: true });
+    assert!(matches!(snapshot.outcome.as_ref().expect("stopped"), AttemptOutcome::Stopped { cause, .. } if matches!(&**cause, EntryError::Observation { .. })));
+    assert!(recorded(&events).is_empty());
 }
 
 #[test]

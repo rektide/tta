@@ -59,9 +59,9 @@ struct AttemptData {
     generator: Option<crate::scaffold::Entry>,
     selection: Option<select::WorkspaceCatalog>,
     workspace: Option<select::WorkspaceMatch>,
-    discovery: Option<discover::Task>,
+    discovery: Option<discover::Discovery>,
     discovery_scope_error: Option<crate::ResolveError>,
-    project: Option<action::ProjectRef>,
+    project: Option<action::ProjectSelection>,
     creation: Option<discover::Creation>,
     validated_generator: Option<crate::scaffold::Validated>,
     plan: Option<action::EntryPlan>,
@@ -99,11 +99,12 @@ impl EntryAttempt {
         if let context::Origin::Ssh { setup, .. } = &scope.origin {
             setup.shell_command(":").map_err(InputError::Context)?;
         }
-        target.scope = scope;
         if invocation.intent.selector.is_empty() {
             return Err(InputError::EmptySelector);
         }
+        validate_path_origin(&scope.origin, &invocation.intent.selector)?;
         validate_intent(&invocation.intent)?;
+        target.scope = scope;
         let mut attempt = Self {
             control: Control::start(),
             data: AttemptData {
@@ -145,6 +146,7 @@ impl EntryAttempt {
         if input.intent.selector.is_empty() {
             return Err(InputError::EmptySelector);
         }
+        validate_path_origin(&input.scope.origin, &input.intent.selector)?;
         let mut attempt = Self {
             control: Control::start(),
             data: AttemptData {
@@ -238,7 +240,10 @@ impl EntryAttempt {
                         Observation::Projects(inventory) => inventory,
                         _ => unreachable!("checked project observation shape"),
                     });
-                    self.data.discovery.as_mut().expect("scoped discovery task").accept(slot, request, result);
+                    match self.data.discovery.as_mut() {
+                        Some(discover::Discovery::Roots(task)) => task.accept(slot, request, result),
+                        _ => unreachable!("root inventories answer roots discovery"),
+                    }
                     if self.pending.is_empty() {
                         self.send(ControlEvent::Observed);
                     }
@@ -328,6 +333,21 @@ impl EntryAttempt {
                             self.data.binding_evidence.push(request, bind::Evidence::Route(directory));
                             self.send(ControlEvent::Observed);
                         }
+                        ReadKind::ProjectPath { .. } => match request.path_purpose() {
+                            PathPurpose::Selection => {
+                                match self.data.discovery.as_mut() {
+                                    Some(discover::Discovery::Path(task)) => task.identity = Some((request, directory)),
+                                    _ => unreachable!("path identity answers path discovery"),
+                                }
+                                if self.pending.is_empty() {
+                                    self.send(ControlEvent::Observed);
+                                }
+                            }
+                            PathPurpose::Binding => {
+                                self.data.binding_evidence.push(request, bind::Evidence::Route(directory));
+                                self.send(ControlEvent::Observed);
+                            }
+                        },
                         ReadKind::CreationRootIdentity { root, expected } => {
                             // The root witness is verified HERE, before the
                             // binding destination lstat is even requested.
@@ -558,34 +578,71 @@ impl EntryAttempt {
                 Some(ControlEvent::Validated)
             }
             ReadCandidates => {
-                match crate::projects::scope(&data.intent.selector, &data.intent.roots) {
-                    Ok(scope) => data.discovery = Some(discover::Task::new(scope)),
-                    Err(error) => data.discovery_scope_error = Some(error),
-                }
-                self.issue_sessions(SessionReadPurpose::Selection);
-                if let Some(task) = &self.data.discovery {
-                    for index in task.indices().to_vec() {
-                        self.issue_projects(RootSlot(index + 1), self.data.intent.roots[index].clone());
+                if let Some(path) = crate::projects::path_selector(&data.intent.selector) {
+                    // A path argument selects its directory directly: the
+                    // session inventory (exact-basename needle) and the path's
+                    // canonical identity, never root inventories.
+                    let name = crate::projects::path_selector_name(&path)
+                        .expect("validated path selector names a project directory")
+                        .to_owned();
+                    data.discovery = Some(discover::Discovery::Path(discover::PathTask {
+                        path: path.clone(),
+                        name,
+                        identity: None,
+                    }));
+                    self.issue_sessions(SessionReadPurpose::Selection);
+                    self.issue(ReadKind::ProjectPath {
+                        path,
+                        purpose: PathPurpose::Selection,
+                    });
+                } else {
+                    match crate::projects::scope(&data.intent.selector, &data.intent.roots) {
+                        Ok(scope) => data.discovery = Some(discover::Discovery::Roots(discover::Task::new(scope))),
+                        Err(error) => data.discovery_scope_error = Some(error),
+                    }
+                    self.issue_sessions(SessionReadPurpose::Selection);
+                    if let Some(discover::Discovery::Roots(task)) = &self.data.discovery {
+                        for index in task.indices().to_vec() {
+                            self.issue_projects(RootSlot(index + 1), self.data.intent.roots[index].clone());
+                        }
                     }
                 }
                 None
             }
             RankCandidates => Some(Self::rank_candidates(data)?),
             PrepareStart => {
-                data.plan = Some(prepare::start_project(
-                    data.target.as_ref().expect("bound context"),
-                    &data.intent,
-                    data.selection.as_ref().expect("selection inventory"),
-                    data.discovery.as_ref().expect("scoped discovery task"),
-                    data.project.as_ref().expect("ranked project"),
-                )?);
+                data.plan = Some(match data.discovery.as_ref().expect("scoped discovery task") {
+                    discover::Discovery::Roots(task) => prepare::start_project(
+                        data.target.as_ref().expect("bound context"),
+                        &data.intent,
+                        data.selection.as_ref().expect("selection inventory"),
+                        task,
+                        match data.project.as_ref().expect("ranked project") {
+                            action::ProjectSelection::Inventory(project) => project,
+                            _ => unreachable!("roots discovery ranks inventory projects"),
+                        },
+                    )?,
+                    discover::Discovery::Path(task) => prepare::start_path(
+                        data.target.as_ref().expect("bound context"),
+                        &data.intent,
+                        data.selection.as_ref().expect("selection inventory"),
+                        match data.project.as_ref().expect("ranked project") {
+                            action::ProjectSelection::Path(direct) => direct,
+                            _ => unreachable!("path discovery ranks a direct path"),
+                        },
+                        &task.identity.as_ref().expect("observed path identity").0,
+                    )?,
+                });
                 Some(ControlEvent::Prepared)
             }
             CreatePolicy => {
+                let Some(discover::Discovery::Roots(task)) = data.discovery.as_ref() else {
+                    unreachable!("creation policy follows a roots-mode empty ranking");
+                };
                 data.creation = Some(discover::creation_policy(
                     &data.intent,
                     data.selection.as_ref().expect("selection inventory"),
-                    data.discovery.as_ref().expect("scoped discovery task"),
+                    task,
                     data.generator.as_ref(),
                     &data.generator_choice,
                     &data.registry,
@@ -612,11 +669,14 @@ impl EntryAttempt {
                 None
             }
             PrepareCreation => {
+                let Some(discover::Discovery::Roots(task)) = data.discovery.as_ref() else {
+                    unreachable!("creation planning follows a roots-mode empty ranking");
+                };
                 data.plan = Some(prepare::scaffold_and_start(
                     data.target.as_ref().expect("bound context"),
                     &data.intent,
                     data.selection.as_ref().expect("selection inventory"),
-                    data.discovery.as_ref().expect("scoped discovery task"),
+                    task,
                     data.creation.as_ref().expect("eligible creation"),
                     data.generator.as_ref().expect("chosen generator"),
                     &data
@@ -656,8 +716,18 @@ impl EntryAttempt {
                 let evidence = {
                     let plan = data.plan.as_ref().expect("entry plan");
                     match plan.decision() {
-                        action::EntryDecision::StartProject { project, .. } => ReadKind::ProjectIdentity {
+                        action::EntryDecision::StartProject {
+                            project: action::ProjectSelection::Inventory(project),
+                            ..
+                        } => ReadKind::ProjectIdentity {
                             route: Box::new(project.route.clone()),
+                        },
+                        action::EntryDecision::StartProject {
+                            project: action::ProjectSelection::Path(direct),
+                            ..
+                        } => ReadKind::ProjectPath {
+                            path: direct.path.clone(),
+                            purpose: PathPurpose::Binding,
                         },
                         action::EntryDecision::ScaffoldAndStart { destination, .. } => {
                             // The fresh creation-root canonical identity precedes
@@ -762,7 +832,15 @@ impl EntryAttempt {
 
     fn rank_candidates(data: &mut AttemptData) -> Result<ControlEvent, EntryError> {
         use crate::{ResolveError, matching::Rank};
-        let (session_rank, session) = select::resolve_session(data.selection.as_ref().expect("selection inventory"), &data.intent);
+        if matches!(data.discovery, Some(discover::Discovery::Path(_))) {
+            return Self::rank_path(data);
+        }
+        let (session_rank, session) = select::resolve_session(
+            data.selection.as_ref().expect("selection inventory"),
+            &data.intent.selector,
+            &data.intent.selector,
+            &data.intent.satellite_prefix,
+        );
         let workspace = |data: &mut AttemptData, workspace: Result<Option<select::WorkspaceMatch>, EntryError>| {
             data.workspace = workspace?;
             Ok(ControlEvent::Unique)
@@ -779,15 +857,45 @@ impl EntryAttempt {
                 Err(EntryError::Discovery(scope_error))
             };
         };
+        let discover::Discovery::Roots(task) = task else {
+            unreachable!("path discovery ranks through rank_path");
+        };
         let unqualified_session = session_rank.filter(|_| !task.qualified());
         if let Some(project) = discover::rank(&data.intent.roots, &data.intent.selector, task, unqualified_session)? {
-            data.project = Some(project);
+            data.project = Some(action::ProjectSelection::Inventory(project));
             Ok(ControlEvent::ProjectUnique)
         } else if unqualified_session.is_some() {
             workspace(data, session)
         } else {
             Ok(ControlEvent::ProjectEmpty)
         }
+    }
+
+    /// Path-mode ranking: only an exact session-name match at the path's
+    /// basename binds to existing work; prefix/substring matches (and their
+    /// ambiguity) never bind a path argument. Otherwise the observed path
+    /// identity becomes the direct project.
+    fn rank_path(data: &mut AttemptData) -> Result<ControlEvent, EntryError> {
+        use crate::matching::Rank;
+        let (name, path, physical) = {
+            let Some(discover::Discovery::Path(task)) = data.discovery.as_ref() else {
+                unreachable!("path ranking requires path discovery");
+            };
+            let physical = task.identity.as_ref().expect("path identity observed before ranking").1.clone();
+            (task.name.clone(), task.path.clone(), physical)
+        };
+        let (rank, session) = select::resolve_session(
+            data.selection.as_ref().expect("selection inventory"),
+            &name,
+            &data.intent.selector,
+            &data.intent.satellite_prefix,
+        );
+        if rank == Some(Rank::Exact) {
+            data.workspace = session?;
+            return Ok(ControlEvent::Unique);
+        }
+        data.project = Some(action::ProjectSelection::Path(action::DirectPath { name, path, physical }));
+        Ok(ControlEvent::ProjectUnique)
     }
 
     fn issue(&mut self, kind: ReadKind) {
@@ -843,7 +951,10 @@ impl EntryAttempt {
     }
 
     fn issue_projects(&mut self, slot: RootSlot, root: std::path::PathBuf) {
-        let filter = self.data.discovery.as_ref().expect("scoped discovery task").fragment().to_owned();
+        let Some(discover::Discovery::Roots(task)) = self.data.discovery.as_ref() else {
+            unreachable!("root inventories are requested only by roots discovery");
+        };
+        let filter = task.fragment().to_owned();
         self.issue(ReadKind::Projects { slot, root, filter });
     }
 
@@ -870,6 +981,7 @@ fn observation_answers_request(kind: &ReadKind, observation: &Observation) -> bo
             | (ReadKind::Sessions { .. }, Observation::Sessions(_))
             | (ReadKind::Projects { .. }, Observation::Projects(_))
             | (ReadKind::Destination { .. }, Observation::Destination(_))
+            | (ReadKind::ProjectPath { .. }, Observation::ProjectIdentity(_))
             | (ReadKind::GeneratorDefaults { .. }, Observation::Defaults(_))
             | (ReadKind::ProjectIdentity { .. }, Observation::ProjectIdentity(_))
             | (ReadKind::CreationRootIdentity { .. }, Observation::ProjectIdentity(_))
@@ -910,6 +1022,11 @@ fn check_completion(expected: Option<&ReadRequest>, completion: &ReadCompletion)
 
 fn validate_intent(intent: &EntryIntent) -> Result<(), InputError> {
     crate::validate_satellite_prefix(&intent.satellite_prefix)?;
+    if let Some(path) = crate::projects::path_selector(&intent.selector)
+        && crate::projects::path_selector_name(&path).is_none()
+    {
+        return Err(InputError::PathSelector(path));
+    }
     for root in &intent.roots {
         if !root.is_absolute() {
             return Err(InputError::Root(root.clone()));
@@ -924,6 +1041,18 @@ fn validate_intent(intent: &EntryIntent) -> Result<(), InputError> {
         return Err(InputError::Window(name.clone()));
     }
     action::validate_startup(&intent.startup)?;
+    Ok(())
+}
+
+/// An absolute-path selector selects a local project directory directly.
+/// SSH attempts reject it up front, before any target read, rather than
+/// pretending target-local path semantics they do not implement.
+fn validate_path_origin(origin: &context::Origin, selector: &str) -> Result<(), InputError> {
+    if let Some(path) = crate::projects::path_selector(selector)
+        && matches!(origin, context::Origin::Ssh { .. })
+    {
+        return Err(InputError::SshPath(path));
+    }
     Ok(())
 }
 

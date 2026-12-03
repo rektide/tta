@@ -10,7 +10,7 @@ class ChartProjection(unittest.TestCase):
     def test_actual_graph_contains_directives_hierarchy_and_ordered_guards(self):
         graph = render(json.loads(DEFINITION.read_text()))
         self.assertIn("active.prepare_view.view_policy", graph)
-        self.assertIn("emit rank_sessions", graph)
+        self.assertIn("emit rank_candidates", graph)
         self.assertIn("active -.->|initial| bind_target", graph)
         self.assertIn("bind_target -.->|initial| context_read", graph)
         self.assertIn("active -->|stop| stopped", graph)

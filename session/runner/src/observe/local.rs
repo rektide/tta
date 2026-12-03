@@ -190,6 +190,13 @@ impl Observer for Local<'_> {
             ReadKind::Sessions { endpoint, program, .. } => Observation::Sessions(self.sessions.inventory(program, &endpoint.socket)?),
             ReadKind::Projects { .. } => observe_projects(request)?,
             ReadKind::Destination { path, .. } => Observation::Destination(super::filesystem::destination_state(path)?),
+            ReadKind::ProjectPath { path, .. } => {
+                // An explicit path argument must resolve to a physical
+                // directory now; absence or a file fails the observation.
+                let resolved = path.canonicalize().with_context(|| format!("canonicalize project path {path:?}"))?;
+                ensure!(resolved.is_dir(), "project path is not a directory: {path:?}");
+                Observation::ProjectIdentity(resolved)
+            }
             ReadKind::GeneratorDefaults { cwd, needs } => Observation::Defaults(defaults(cwd, *needs)?),
             ReadKind::ProjectIdentity { route } => {
                 let entry = route.requested_root.join(&route.name);

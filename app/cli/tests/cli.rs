@@ -139,6 +139,41 @@ fn explicit_relative_executable_and_config_are_frozen_before_project_cd() {
 
 #[cfg(feature = "cli")]
 #[test]
+fn absolute_path_argument_plans_direct_entry_without_scaffold_fallback() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path().join("ff");
+    std::fs::create_dir(&project).unwrap();
+    let socket = temp.path().join("socket");
+    let printed = tta()
+        .args(["--backend", "cli", "--print-shell", "--socket-path"])
+        .arg(&socket)
+        .arg(&project)
+        .output()
+        .unwrap();
+    assert!(printed.status.success(), "{}", String::from_utf8_lossy(&printed.stderr));
+    let source = String::from_utf8(printed.stdout).unwrap();
+    assert!(source.contains("new-session"), "{source}");
+    assert!(source.contains("'-s' 'ff'"), "{source}");
+    assert!(source.contains(&format!("'-c' '{}'", project.display())), "{source}");
+    // A path argument is an explicit destination: a miss fails closed and
+    // never reaches scaffold mode.
+    let missing = tta()
+        .args(["--backend", "cli", "--print-shell", "--socket-path"])
+        .arg(&socket)
+        .arg(temp.path().join("missing"))
+        .output()
+        .unwrap();
+    assert!(!missing.status.success());
+    assert!(missing.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("canonicalize project path"),
+        "{}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+}
+
+#[cfg(feature = "cli")]
+#[test]
 fn cli_backend_can_emit_a_cold_server_plan_without_starting_it() {
     let temp = tempfile::tempdir().unwrap();
     std::fs::create_dir(temp.path().join("project")).unwrap();

@@ -46,6 +46,7 @@ pub(super) fn eligible(args: &Args) -> bool {
     !(args.focus_window == Some(false)
         || selector.is_empty()
         || selector.starts_with('@') && selector.contains('/')
+        || std::path::Path::new(selector).is_absolute()
         || args.group.is_some()
         || args.socket_name.is_some()
         || args.socket_path.is_some()

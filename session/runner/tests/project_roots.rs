@@ -17,11 +17,11 @@ fn roots_are_not_priority_and_qualification_limits_required_observations() {
         i.intent.roots = roots.clone();
         prepare(i, vec![])
     };
-    assert!(matches!(plan(&run("work")).decision(), EntryDecision::StartProject { project, .. } if project.route.slot == 2));
+    assert!(matches!(inventory_project(&run("work")).route.slot, 2));
     std::fs::create_dir(roots[0].join("work")).unwrap();
     assert!(matches!(cause(&run("work")), EntryError::Discovery(ResolveError::Projects { candidates, .. }) if candidates == &["@1/work", "@2/work"]));
     let attempt = run("@2/work");
-    assert!(matches!(plan(&attempt).decision(), EntryDecision::StartProject { project, .. } if project.route.slot == 2));
+    assert!(matches!(inventory_project(&attempt).route.slot, 2));
     let reads = attempt
         .snapshot()
         .journal
@@ -54,9 +54,7 @@ fn root_and_child_symlinks_preserve_every_route_and_selected_physical_identity()
     i.intent.roots = vec![linked.clone(), other, real.clone()];
     i.intent.session_name = Some("work".into());
     let attempt = prepare(i, vec![]);
-    let EntryDecision::StartProject { project, .. } = plan(&attempt).decision() else {
-        panic!()
-    };
+    let project = inventory_project(&attempt);
     assert_eq!(project.physical, real.join(name));
     assert_eq!(project.routes.len(), 3);
     assert_eq!(project.route.requested_root, linked);
@@ -74,11 +72,12 @@ fn failed_required_root_is_not_an_empty_root_and_overlap_is_not_recursion() {
         prepare(i, vec![])
     };
     let attempt = run(vec![tmp.path().into(), nested.clone()], "work");
-    assert!(matches!(plan(&attempt).decision(), EntryDecision::StartProject { project, .. } if project.routes.len() == 1 && project.route.slot == 2));
+    assert!(matches!(plan(&attempt).decision(), EntryDecision::StartProject { .. }));
+    assert!(inventory_project(&attempt).routes.len() == 1 && inventory_project(&attempt).route.slot == 2);
     assert!(matches!(
         cause(&run(vec![tmp.path().join("missing"), nested.clone()], "work")),
         EntryError::Observation { .. }
     ));
     let attempt = run(vec![tmp.path().join("missing"), nested], "@2/work");
-    assert!(matches!(plan(&attempt).decision(), EntryDecision::StartProject { project, .. } if project.route.slot == 2));
+    assert!(matches!(inventory_project(&attempt).route.slot, 2));
 }

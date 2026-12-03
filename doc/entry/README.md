@@ -6,8 +6,10 @@ resource: /doc/entry/README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#high
 date: 2026-11-06
-updated: {by: "model:openai/gpt-6.1-sol#high", at: 2026-11-16}
+updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-12-03}
 sources:
+  - resource: "opencode://ses_dc269c9acffeI079cyfn5Zyyau"
+    title: Recognize absolute-path arguments as direct local project entry with exact-basename session binding
   - resource: "opencode://ses_df47fc663ffe4AkHusPfFEYLTT"
     title: Join concurrent session and project reads before ranking exact, prefix and substring matches
   - resource: opencode://ses_e9adedb87ffejaR2OEofK21ffi
@@ -80,7 +82,7 @@ names and collapsing internal reads/directives. The
 
 ```mermaid
 flowchart TD
-    bind_target["bind_target<br/>Acquire context and registry; settle target policy"] --> candidates["select.candidates_read / candidates_rank<br/>Observe sessions and scoped roots concurrently; rank together"]
+    bind_target["bind_target<br/>Acquire context and registry; settle target policy"] --> candidates["select.candidates_read / candidates_rank<br/>Observe sessions and scoped roots — or a path argument's canonical identity — concurrently; rank together"]
     candidates -->|unique workspace| prepare_view["prepare_view<br/>EnterView or OpenView"]
     candidates -->|unique project| prepare_start["prepare_start<br/>StartProject"]
     candidates -->|empty| prepare_create["prepare_create<br/>Creation policy and absence guards<br/>Validate adapter → required defaults → materialize once"]
@@ -179,7 +181,8 @@ from it** (IDs, entry directives, ordered guards) by
 `python3 verification/entry/graph.py --write` and checked by `--check`.
 Compound states: `bind_target` (context → policy → optional endpoint identity →
 registry → choice validation), `select` (concurrent read batch and joint
-ranking), `prepare_view`/`prepare_start`/
+ranking: root inventories, or for an absolute-path argument the path's
+canonical identity in place of them), `prepare_view`/`prepare_start`/
 `prepare_create` (view policy, new-session specification, or the creation
 ladder: policy → destination absence → adapter validation → required defaults →
 one materialization), `bind_action` (fresh binding evidence → check → lower),
@@ -251,6 +254,18 @@ guard contract over physical identities and root routes
 Completion does not execute this selection procedure; the read-only
 [catalog](#the-read-only-catalog) exposes the same candidate identities without
 choosing a winner.
+
+An **absolute-path argument** is not a fragment and never enters this
+ranking: the selection batch reads the sessions plus the path's canonical
+identity (no root inventories). Only a session **exactly** named the path's
+basename binds existing work — prefix/substring matches and their ambiguity
+are ignored for a path argument, while exact ambiguity still stops with the
+full path reported. Otherwise the observed identity becomes the project
+directly: the basename is the default session name and the given spelling the
+pane directory, and the same identity is re-read at binding
+(`EntryError::PathChanged` on divergence). A path that does not resolve to a
+directory fails the observation; scaffold mode is never reached. The
+[input contract](project-roots.md) records the SSH local-only boundary.
 
 ## Names, aliases and workspace winners
 

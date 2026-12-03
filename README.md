@@ -6,8 +6,10 @@ resource: /README.md
 status: implemented
 author: model:openai/gpt-6.1-sol#xhigh
 date: 2026-10-19
-updated: { at: 2026-11-24, by: "model:openai/gpt-6.2-astra" }
+updated: { at: 2026-12-03, by: "model:zai-coding-plan/glm-5.3#max" }
 sources:
+  - resource: "opencode://ses_dc269c9acffeI079cyfn5Zyyau"
+    title: Recognize absolute-path arguments as direct local project entry with exact-basename session binding
   - resource: "opencode://ses_df42fc2f4ffe77hxWU8eTiLYHJ"
     title: Link the cross-utility Vicinae research from TTA's existing completion and entry workflows
   - resource: "opencode://ses_dfabbe3ceffe5gBH7tkP31gd52"
@@ -109,6 +111,7 @@ done; tmux keeps the work alive.
 
 ```sh
 tta myproject                            # focus its window, resume it, or start it from ~/src
+tta ~/code/newproject                    # enter the project at a path; the session is named newproject
 tta --group myproject                    # in another terminal: independent view, same work
 tta --group=false myproject              # intentionally share window selection
 tta --ssh work myproject                 # target needs tmux, not installed tta
@@ -243,8 +246,8 @@ instead of silently retargeting by title or printing a different tmux action.
 
 Use `--focus-window=false` to skip the shortcut once, or export `TTA_FOCUS_WINDOW=0`
 to turn it off by default. Explicit `--group` / `--group=false`, named or path
-tmux socket overrides, qualified `@N/name` selectors, SSH and completion skip
-desktop lookup.
+tmux socket overrides, qualified `@N/name` selectors, absolute-path arguments,
+SSH and completion skip desktop lookup.
 
 ## How we use tmux
 
@@ -591,14 +594,22 @@ Work anchor: `tta-zsh-completion`.
 
 After the [desktop window shortcut](#return-to-a-desktop-window), tta checks
 tmux sessions and configured project directories concurrently. It ranks
-**exact names first, then prefixes, then interior substrings**.
+**exact names first, then prefixes, then interior substrings**. An
+**absolute-path argument** is different: your shell expands `~/code` and
+`${HOME}/code` spellings before tta receives them, and tta takes the result
+as a direct project selection, never a name fragment.
 
 ```mermaid
 flowchart TD
-    sessionInventory["Read tmux sessions"] --> rankCandidates{"Best match?"}
-    projectInventory["Read configured project roots concurrently"] --> rankCandidates
-    rankCandidates -->|Session| enterSession["Attach, switch, or create satellite"]
-    rankCandidates -->|Project| createSession["Create session and enter"]
+    pathArgument{"Absolute-path argument?"}
+    pathArgument -->|"yes: enter the directory itself"| exactSession{"Session named its basename?"}
+    pathArgument -->|no| sessionInventory["Read tmux sessions"]
+    projectInventory["Read configured project roots concurrently"] --> rankCandidates{"Best match?"}
+    sessionInventory --> rankCandidates
+    exactSession -->|yes| enterSession["Attach, switch, or create satellite"]
+    exactSession -->|"no: path must be a directory"| createSession["Create session and enter"]
+    rankCandidates -->|Session| enterSession
+    rankCandidates -->|Project| createSession
     rankCandidates -->|No match| generatorReady{"Scaffold active and configured?"}
     generatorReady -->|Yes| generateProject["Validate name and target; generate project"]
     generateProject --> createSession
@@ -646,6 +657,27 @@ winners collapse to one selection only when their canonical physical directory
 is the same, otherwise tta reports the `@N/name` selectors that name each
 configured root slot.
 
+#### Absolute-path arguments
+
+An argument that is already an absolute path (your shell expands `~/ff` and
+`${HOME}/ff`; tta performs no expansion itself) selects that directory
+directly, with no root inventories involved:
+
+- If a session is **exactly** named the path's basename (`ff` for `~/ff`),
+  tta enters that session; a name is the only binding between a directory and
+  live work. Prefix or substring session matches never bind a path argument.
+- Otherwise the path must resolve to an existing directory. tta starts a
+  session named after the basename with the given path as its pane directory —
+  the spelling you supplied, so a symlink such as `~/ff` keeps its own name
+  while resolving to the physical directory for identity.
+- The path argument is an explicit destination: a missing path or a file
+  fails closed and generators never run for it. Scaffold settings are simply
+  unused for path arguments. `--session-name`, `--dir` and startup argv apply
+  as with any new project.
+- Degenerate spellings (`/`, a `..`-terminated path) are rejected up front,
+  and path arguments are local-only for now: SSH targets reject them before
+  any read, keeping name and `@N/name` matching.
+
 #### Creation and execution failures
 
 New sessions use the project basename unless `--session-name` overrides it.
@@ -690,7 +722,12 @@ Implementation: [matcher](session/launcher/src/matching.rs),
 
 **Explicit CLI options > environment > built-in defaults.** Empty environment
 values mean unset. Paths and executable values are literal, not shell source;
-tta does not expand embedded `~`, variables, or argument strings.
+tta does not expand embedded `~`, variables, or argument strings. The
+positional argument is used exactly as passed, too: your shell expands
+`~/project` or `${HOME}/project` before tta receives them, and tta then
+recognizes the result as an
+[absolute-path argument](#absolute-path-arguments); a quoted literal `~/x`
+stays a name fragment.
 
 | Variable | CLI override | Meaning / default |
 | --- | --- | --- |

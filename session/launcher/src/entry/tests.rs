@@ -282,6 +282,19 @@ fn stopped(attempt: &EntryAttempt) -> (&str, &EntryError) {
     }
 }
 
+/// The root-inventory project of a StartProject decision; path-mode
+/// decisions have their own journeys.
+fn inventory_project(decision: &EntryDecision) -> &action::ProjectRef {
+    let EntryDecision::StartProject {
+        project: action::ProjectSelection::Inventory(project),
+        ..
+    } = decision
+    else {
+        panic!("inventory project decision: {decision:?}")
+    };
+    project
+}
+
 fn controls(attempt: &EntryAttempt) -> Vec<ControlEvent> {
     attempt
         .journal
@@ -1126,7 +1139,9 @@ fn session_and_root_requests_are_exposed_together_and_can_complete_in_reverse_or
     supply(&mut attempt, vec![session(7, "yeedrawn", None)]);
     assert!(attempt.snapshot().plan.is_none());
     supply_project(&mut attempt, inventory("/r1", "/r1", &[]));
-    assert!(matches!(plan(&attempt).decision(), EntryDecision::StartProject { project, .. } if project.name == "eed"));
+    let decision = plan(&attempt).decision();
+    assert!(matches!(decision, EntryDecision::StartProject { .. }));
+    assert_eq!(inventory_project(decision).name, "eed");
 }
 
 #[test]
@@ -1141,9 +1156,10 @@ fn qualified_selector_observes_only_its_selected_root_and_starts_the_project() {
     assert_eq!(root, PathBuf::from("/r2"));
     assert_eq!(filter, "foo");
     supply_project(&mut attempt, inventory("/r2", "/r2", &[("foo", "/r2/foo")]));
-    let EntryDecision::StartProject { project, session, .. } = plan(&attempt).decision() else {
+    let EntryDecision::StartProject { session, .. } = plan(&attempt).decision() else {
         panic!("project decision: {:?}", attempt.snapshot())
     };
+    let project = inventory_project(plan(&attempt).decision());
     assert_eq!(project.name, "foo");
     assert_eq!(project.entry, PathBuf::from("/r2/foo"));
     assert_eq!(project.physical, PathBuf::from("/r2/foo"));
@@ -1190,10 +1206,10 @@ fn unqualified_miss_walks_every_required_root_in_order_before_global_ranking() {
     assert_eq!((slot, root), (RootSlot(2), PathBuf::from("/r2")));
     supply_project(&mut attempt, inventory("/r2", "/r2", &[("bar-foo", "/r2/bar-foo"), ("foo", "/r2/foo")]));
     // Global ranking across ALL required roots: shortest basename wins.
-    let EntryDecision::StartProject { project, .. } = plan(&attempt).decision() else {
+    let EntryDecision::StartProject { .. } = plan(&attempt).decision() else {
         panic!("project decision")
     };
-    assert_eq!(project.name, "foo");
+    assert_eq!(inventory_project(plan(&attempt).decision()).name, "foo");
     assert_eq!(
         attempt
             .journal
@@ -1234,15 +1250,192 @@ fn equivalent_routes_share_one_physical_identity_and_retain_every_route() {
     // physical root, so both routes identify the same physical directory.
     supply_project(&mut attempt, inventory("/alias", "/physical", &[("foo", "/physical/foo")]));
     supply_project(&mut attempt, inventory("/physical", "/physical", &[("foo", "/physical/foo")]));
-    let EntryDecision::StartProject { project, .. } = plan(&attempt).decision() else {
+    let EntryDecision::StartProject { .. } = plan(&attempt).decision() else {
         panic!("unique physical winner: {:?}", attempt.snapshot())
     };
+    let project = inventory_project(plan(&attempt).decision());
     assert_eq!(project.routes.len(), 2);
     // Root order picks the deterministic entry route, not work priority.
     assert_eq!(project.route.slot, 1);
     assert_eq!(project.entry, PathBuf::from("/physical/foo"));
     let exported = export_new_work(&mut attempt, Vec::new(), Observation::ProjectIdentity("/physical/foo".into()));
     assert!(matches!(exported.action.operation(), BoundOperation::StartProject { .. }));
+}
+
+#[test]
+fn path_selector_starts_the_direct_project_with_its_basename() {
+    let mut attempt = EntryAttempt::start(invocation_roots("/roots/work/foo", vec!["/roots".into()])).unwrap();
+    supply(&mut attempt, Vec::new());
+    // A path argument never reads root inventories: the selection batch is
+    // the session inventory plus the path's canonical identity.
+    let pending = request(&attempt);
+    assert!(matches!(pending.kind, ReadKind::ProjectPath { path, purpose: PathPurpose::Selection } if path.as_path() == Path::new("/roots/work/foo")));
+    supply_observation(&mut attempt, Ok(Observation::ProjectIdentity("/physical/work/foo".into())));
+    let EntryDecision::StartProject { session, .. } = plan(&attempt).decision() else {
+        panic!("path project: {:?}", attempt.snapshot())
+    };
+    let EntryDecision::StartProject {
+        project: action::ProjectSelection::Path(direct),
+        ..
+    } = plan(&attempt).decision()
+    else {
+        unreachable!("checked StartProject")
+    };
+    assert_eq!(
+        (direct.name.as_str(), direct.path.as_path(), direct.physical.as_path()),
+        ("foo", Path::new("/roots/work/foo"), Path::new("/physical/work/foo"))
+    );
+    assert_eq!(session.name, "foo");
+    assert_eq!(session.directory.path(), Path::new("/roots/work/foo"));
+    let action::DecisionBasis::Path(basis) = plan(&attempt).basis() else {
+        panic!("path basis: {:?}", plan(&attempt).basis())
+    };
+    assert_eq!(
+        basis.identity.kind,
+        ReadKind::ProjectPath {
+            path: "/roots/work/foo".into(),
+            purpose: PathPurpose::Selection
+        }
+    );
+    assert!(!reads(&attempt).iter().any(|read| matches!(read.kind, ReadKind::Projects { .. })));
+    // Binding rechecks fresh sessions plus the path's canonical identity.
+    deliver(&mut attempt);
+    supply(&mut attempt, Vec::new());
+    let identity = request(&attempt);
+    assert_eq!(
+        identity.kind,
+        ReadKind::ProjectPath {
+            path: "/roots/work/foo".into(),
+            purpose: PathPurpose::Binding
+        }
+    );
+    supply_observation(&mut attempt, Ok(Observation::ProjectIdentity("/physical/work/foo".into())));
+    let Waiting::Finished(AttemptOutcome::Exported(exported)) = attempt.waiting() else {
+        panic!("export: {:?}", attempt.snapshot())
+    };
+    assert_eq!(
+        exported.shell,
+        "cd -P '/roots/work/foo' && 'tmux' '-S' '/no/socket/read/by/core' 'new-session' '-s' 'foo' '-n' 'foo' '-c' '/roots/work/foo'"
+    );
+    assert_eq!(exported.action.binding_requests().len(), 2);
+    assert_eq!(reads(&attempt).len(), 4);
+}
+
+#[test]
+fn only_an_exact_basename_session_binds_a_path_argument() {
+    // An exact session name (here: the basename of the path) is the binding;
+    // the path is still observed before that decision is allowed to win.
+    let mut attempt = EntryAttempt::start(invocation("/any/where/foo")).unwrap();
+    supply(&mut attempt, vec![session(7, "foo", None)]);
+    supply_observation(&mut attempt, Ok(Observation::ProjectIdentity("/any/where/foo".into())));
+    assert!(matches!(plan(&attempt).decision(), EntryDecision::OpenView { .. }));
+    assert!(matches!(
+        plan(&attempt).basis(),
+        action::DecisionBasis::Workspace { matched_by, .. } if *matched_by == MatchReason::Literal
+    ));
+    // A prefix or substring match never binds a path argument: the direct
+    // project starts instead, and the near-named session is left alone.
+    let mut attempt = EntryAttempt::start(invocation("/any/where/foo")).unwrap();
+    supply(&mut attempt, vec![session(7, "foo-tools", None), session(8, "sfood", None)]);
+    supply_observation(&mut attempt, Ok(Observation::ProjectIdentity("/any/where/foo".into())));
+    let EntryDecision::StartProject { session, .. } = plan(&attempt).decision() else {
+        panic!("path project over prefix matches: {:?}", attempt.snapshot())
+    };
+    assert_eq!(session.name, "foo");
+}
+
+#[test]
+fn ambiguous_exact_basename_sessions_stop_with_the_path_selector() {
+    // Two orphan satellites of different groups share the logical alias: an
+    // exact basename match cannot pick between workspaces.
+    let mut attempt = EntryAttempt::start(invocation("/any/where/foo")).unwrap();
+    supply(&mut attempt, vec![session(7, "view-foo-1", Some("one")), session(8, "view-foo-2", Some("two"))]);
+    supply_observation(&mut attempt, Ok(Observation::ProjectIdentity("/any/where/foo".into())));
+    let (boundary, error) = stopped(&attempt);
+    assert_eq!(boundary, "candidates_rank");
+    let EntryError::Ambiguous { selector, candidates } = error else {
+        panic!("ambiguity: {error:?}")
+    };
+    assert_eq!(selector, "/any/where/foo");
+    assert_eq!(candidates.len(), 2);
+}
+
+#[test]
+fn missing_or_changed_path_identity_fails_closed() {
+    // A missing or non-directory path stops the selection read itself, even
+    // when a session could have won: the argument references the path.
+    for sessions in [Vec::new(), vec![session(7, "foo", None)]] {
+        let mut attempt = EntryAttempt::start(invocation("/any/where/foo")).unwrap();
+        supply(&mut attempt, sessions);
+        attempt
+            .advance(Event::Observed(ReadCompletion {
+                request: request(&attempt),
+                result: Err(ObservationFailure {
+                    source: Box::new(NativeReadFailure {
+                        path: "/any/where/foo".into(),
+                        source: std::io::Error::from_raw_os_error(2),
+                    }),
+                }),
+            }))
+            .unwrap();
+        let (boundary, error) = stopped(&attempt);
+        assert_eq!(boundary, "candidates_read");
+        assert!(matches!(error, EntryError::Observation { .. }));
+        assert!(!controls(&attempt).contains(&ControlEvent::ProjectEmpty));
+        assert!(attempt.snapshot().plan.is_none());
+    }
+    // A path identity that changes between planning and binding stops there.
+    let mut attempt = EntryAttempt::start(invocation("/any/where/foo")).unwrap();
+    supply(&mut attempt, Vec::new());
+    supply_observation(&mut attempt, Ok(Observation::ProjectIdentity("/physical/foo".into())));
+    deliver(&mut attempt);
+    supply(&mut attempt, Vec::new());
+    supply_observation(&mut attempt, Ok(Observation::ProjectIdentity("/elsewhere/foo".into())));
+    let (boundary, error) = stopped(&attempt);
+    assert_eq!(boundary, "binding_check");
+    let EntryError::PathChanged { path, expected, observed } = error else {
+        panic!("path change: {error:?}")
+    };
+    assert_eq!(
+        (path.as_path(), expected.as_path(), observed.as_path()),
+        (Path::new("/any/where/foo"), Path::new("/physical/foo"), Path::new("/elsewhere/foo"))
+    );
+}
+
+#[test]
+fn ssh_and_degenerate_path_selectors_reject_before_any_read() {
+    let ssh = EntryAttempt::acquire(context::Acquisition {
+        scope: context::Scope {
+            origin: context::Origin::Ssh {
+                host: "remote".into(),
+                setup: crate::target::TargetSetup::default(),
+            },
+            cwd: None,
+        },
+        overrides: context::Overrides::default(),
+        intent: EntryIntent::selector("/any/where/foo"),
+        default_scaffold: "false".into(),
+    });
+    assert!(matches!(ssh, Err(InputError::SshPath(path)) if path.as_path() == Path::new("/any/where/foo")));
+    for selector in ["/", "/a/..", "/with\0nul"] {
+        assert!(
+            matches!(EntryAttempt::start(invocation(selector)), Err(InputError::PathSelector(_))),
+            "degenerate selector {selector:?}"
+        );
+    }
+    // A local acquisition with a usable path selector still starts.
+    let mut attempt = EntryAttempt::start(invocation("/any/where/foo")).unwrap();
+    assert!(matches!(attempt.waiting(), Waiting::Read(_)));
+    // A wrong observation shape for a path read is a protocol error before
+    // the pending request is consumed.
+    supply(&mut attempt, Vec::new());
+    assert!(matches!(
+        attempt.advance(Event::Observed(ReadCompletion {
+            request: request(&attempt),
+            result: Ok(Observation::Destination(DestinationEvidence::Present)),
+        })),
+        Err(ProtocolError::ObservationShape { .. })
+    ));
 }
 
 #[test]

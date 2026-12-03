@@ -128,6 +128,7 @@ impl Probe {
                 quote(route.requested_root.join(&route.name).into_os_string())?
             ),
             ReadKind::CreationRootIdentity { root, .. } => format!("cd -P {}\npwd -P\nprintf '\\000'", quote(root.as_os_str())?),
+            ReadKind::ProjectPath { .. } => anyhow::bail!("path selectors are local-only reads"),
             ReadKind::EndpointIdentity { .. } => anyhow::bail!("endpoint comparison is a local-only acquisition"),
             ReadKind::Registry { .. } => unreachable!("registry task step required at construction"),
         })
@@ -246,8 +247,12 @@ impl Probe {
                 ensure!(path.is_absolute(), "nonabsolute physical route");
                 Observation::ProjectIdentity(path)
             }
-            ReadKind::Registry { .. } | ReadKind::EndpointIdentity { .. } | ReadKind::Sessions { .. } | ReadKind::GeneratorDefaults { .. } => {
-                unreachable!("handled or rejected above")
+            ReadKind::Registry { .. }
+            | ReadKind::EndpointIdentity { .. }
+            | ReadKind::ProjectPath { .. }
+            | ReadKind::Sessions { .. }
+            | ReadKind::GeneratorDefaults { .. } => {
+                unreachable!("handled, rejected or local-only above")
             }
         })
     }

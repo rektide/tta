@@ -1,6 +1,6 @@
 //! Guarded session selection. Small mechanics are reused, never the old resolver
 //! or its scheduler. This candidate model is usable by the later read-only catalog.
-use super::protocol::{EndpointKey, EntryError, EntryIntent, ReadRequest, RequestId, SessionInventory};
+use super::protocol::{EndpointKey, EntryError, ReadRequest, RequestId, SessionInventory};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ViewFingerprint {
@@ -85,26 +85,34 @@ impl WorkspaceCatalog {
     }
 }
 
-pub(super) fn resolve_session(catalog: &WorkspaceCatalog, intent: &EntryIntent) -> (Option<crate::matching::Rank>, Result<Option<WorkspaceMatch>, EntryError>) {
+/// Resolve the best session match for one needle. `selector` is the reported
+/// input spelling (an error text), which for path arguments is the full path
+/// while the needle is its basename.
+pub(super) fn resolve_session(
+    catalog: &WorkspaceCatalog,
+    needle: &str,
+    selector: &str,
+    prefix: &str,
+) -> (Option<crate::matching::Rank>, Result<Option<WorkspaceMatch>, EntryError>) {
     use crate::matching::Rank;
-    let selected = crate::workspace::select(catalog.inventory.sessions(), &intent.selector, &intent.satellite_prefix);
+    let selected = crate::workspace::select(catalog.inventory.sessions(), needle, prefix);
     let session = match selected {
         Ok(Some(session)) => session,
         Ok(None) => return (None, Ok(None)),
         Err(candidates) => {
-            let (rank, _) = crate::workspace::matched_name(&candidates[0].name, &intent.selector, &intent.satellite_prefix).expect("ranked match");
+            let (rank, _) = crate::workspace::matched_name(&candidates[0].name, needle, prefix).expect("ranked match");
             return (
                 Some(rank),
                 Err(EntryError::Ambiguous {
-                    selector: intent.selector.clone(),
+                    selector: selector.to_owned(),
                     candidates,
                 }),
             );
         }
     };
-    let (rank, name) = crate::workspace::matched_name(&session.name, &intent.selector, &intent.satellite_prefix).expect("ranked match");
+    let (rank, name) = crate::workspace::matched_name(&session.name, needle, prefix).expect("ranked match");
     let matched_by = match rank {
-        Rank::Exact if session.name == intent.selector => MatchReason::Literal,
+        Rank::Exact if session.name == needle => MatchReason::Literal,
         Rank::Exact => MatchReason::Alias { name: name.into() },
         Rank::Prefix(_) => MatchReason::Prefix { name: name.into() },
         Rank::Substring(_) => MatchReason::Substring { name: name.into() },

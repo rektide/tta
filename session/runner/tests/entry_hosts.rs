@@ -308,7 +308,7 @@ fn same_thin_driver_prepares_and_exports_over_frozen_ssh_observation_and_queries
         panic!("{:?}", attempt.snapshot())
     };
     assert!(
-        matches!(plan.decision(), EntryDecision::StartProject { via: ClientEntry::AttachTerminal, project, .. } if project.physical == base.join("target-projects/work"))
+        matches!(plan.decision(), EntryDecision::StartProject { via: ClientEntry::AttachTerminal, project, .. } if matches!(project, tta_launcher::entry::action::ProjectSelection::Inventory(project) if project.physical == base.join("target-projects/work")))
     );
     assert_eq!(plan.target().scope().cwd, Some(base.into()));
     let target = plan.target().clone();

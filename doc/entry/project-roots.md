@@ -6,8 +6,10 @@ resource: /doc/entry/project-roots.md
 status: implemented
 author: model:openai/gpt-6.1-sol#high
 date: 2026-11-09
-updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-11-10}
+updated: {by: "model:zai-coding-plan/glm-5.3#max", at: 2026-12-03}
 sources:
+  - resource: "opencode://ses_dc269c9acffeI079cyfn5Zyyau"
+    title: Record absolute-path arguments as the one direct-selection exception to fragment matching, local-only with fail-closed destination checks
   - resource: "opencode://ses_df47fc663ffe4AkHusPfFEYLTT"
     title: Document project discovery concurrent with session lookup and the shared ranking rules
   - resource: opencode://ses_e3cf482d5ffeyD5hefdVDZGmbe
@@ -64,6 +66,17 @@ No embedded tilde/variable expansion. No available default root yields an empty
 list, which allows session-only matching. Invalid active configuration fails
 before lookup, but a session can match without configured roots or HOME.
 
+One deliberate exception records where a second path grammar **does** exist
+now: an argument that is already an absolute path (the shell expanded
+`~/ff` or `${HOME}/ff`; tta never expands) selects that directory directly
+with no root inventories. An exact session named the path's basename binds
+existing work; otherwise the path must resolve to an existing directory and a
+new session is named after its basename, entering through the given spelling.
+A missing or non-directory path fails closed and never scaffolds: the argument
+is an explicit destination, not a fragment. Path arguments are local-only;
+SSH attempts reject them before any read. Root-inventory matching is
+unchanged for every other input.
+
 SSH uses **target-local** environment, cwd and HOME for the same layering. Explicit
 caller roots replace target defaults and are resolved on the target. Caller-host
 `TTA_ROOTS`, `TTA_ROOT`, `PROJECTS_DIR` and HOME never become SSH defaults.
@@ -76,8 +89,10 @@ caller roots replace target defaults and are resolved on the target. Caller-host
    N. It is an explicit project selector, not a new session alias. N must be in
    range and FRAGMENT a nonempty immediate basename. Numeric `@N/` syntax is
    reserved for project matching; it does not rewrite the literal session input.
-   Other slash-bearing inputs are not arbitrary filesystem traversal. An explicit
-   selector, rather than a second absolute-path grammar, is the disambiguation API.
+   Other slash-bearing inputs are not arbitrary filesystem traversal: an
+   absolute-path argument is the one recorded direct-selection form (see the
+   input contract above), and for ambiguous basenames an explicit `@N/name`
+   selector remains the disambiguation API.
 3. Unqualified matching observes every configured root in order. A qualified
    selector observes only its selected root. Any required observation failure
    stops; an inaccessible root is never an empty root or permission to scaffold.

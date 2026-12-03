@@ -16,7 +16,7 @@ use tta_command::{Expression, Handoff, Word};
 use tta_launcher::{
     entry::{
         EntryAttempt,
-        action::{EntryDecision, EntryPlan, ExportedAction},
+        action::{EntryDecision, EntryPlan, ExportedAction, ProjectSelection},
         context,
         protocol::*,
     },
@@ -727,7 +727,7 @@ fn run(config: &Config, fixture: &mut Fixture, report: &mut Report) -> Result<()
     // project is found while contradictory caller values stay local.
     let only_second = fixture.prepare(Request::builder().argument("elsewhere".into()).build(), report)?;
     ensure!(
-        matches!(only_second.plan.decision(), EntryDecision::StartProject { project, .. } if project.entry == second_root.join("elsewhere")),
+        matches!(only_second.plan.decision(), EntryDecision::StartProject { project, .. } if matches!(project, ProjectSelection::Inventory(project) if project.entry == second_root.join("elsewhere"))),
         "target TTA_ROOTS did not supply both roots"
     );
     // An explicit root list replaces the whole target TTA_ROOTS layer: with
@@ -737,7 +737,7 @@ fn run(config: &Config, fixture: &mut Fixture, report: &mut Report) -> Result<()
         report,
     )?;
     ensure!(
-        matches!(explicit.plan.decision(), EntryDecision::StartProject { project, .. } if project.entry == second_root.join("shared-work")),
+        matches!(explicit.plan.decision(), EntryDecision::StartProject { project, .. } if matches!(project, ProjectSelection::Inventory(project) if project.entry == second_root.join("shared-work"))),
         "explicit root list did not replace target TTA_ROOTS"
     );
     fixture.terminal(fixture.command_builder(explicit.command()), "shared-work", report, false, false)?;

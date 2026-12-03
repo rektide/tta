@@ -203,6 +203,10 @@ pub enum InputError {
     Target(&'static str),
     #[error("supplied target path must be absolute: {0:?}")]
     Path(PathBuf),
+    #[error("path selector {0:?} is local-only: SSH targets accept name or @N/name selectors")]
+    SshPath(PathBuf),
+    #[error("path selector {0:?} does not end in a project directory name")]
+    PathSelector(PathBuf),
     #[error("project roots must be absolute target-local paths: {0:?}")]
     Root(PathBuf),
     #[error("invalid initial window name {0:?}: pass a printable name or window-name=false")]
@@ -227,6 +231,15 @@ pub enum SessionReadPurpose {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DestinationPurpose {
     Preparation,
+    Binding,
+}
+
+/// Path-argument checks happen at selection (authorizing a direct path
+/// project) and again at binding (rechecking the already-chosen action);
+/// they never share proof.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathPurpose {
+    Selection,
     Binding,
 }
 
@@ -275,6 +288,13 @@ pub enum ReadKind {
         path: PathBuf,
         purpose: DestinationPurpose,
     },
+    /// Canonicalize an explicit absolute-path project argument now and
+    /// require a physical directory; the reply is the physical directory
+    /// it resolves to.
+    ProjectPath {
+        path: PathBuf,
+        purpose: PathPurpose,
+    },
     GeneratorDefaults {
         cwd: PathBuf,
         needs: DefaultNeeds,
@@ -313,6 +333,13 @@ impl ReadRequest {
         match self.kind {
             ReadKind::Destination { purpose, .. } => purpose,
             _ => panic!("destination purpose of a destination request"),
+        }
+    }
+
+    pub(super) fn path_purpose(&self) -> PathPurpose {
+        match self.kind {
+            ReadKind::ProjectPath { purpose, .. } => purpose,
+            _ => panic!("path purpose of a path request"),
         }
     }
 
@@ -575,6 +602,8 @@ pub enum EntryError {
         expected: PathBuf,
         observed: PathBuf,
     },
+    #[error("chosen project path {path:?} changed before binding: expected physical directory {expected:?}, observed {observed:?}; start a new attempt")]
+    PathChanged { path: PathBuf, expected: PathBuf, observed: PathBuf },
     #[error("chosen creation destination {path:?} is no longer absent; start a new attempt")]
     DestinationChanged { path: PathBuf },
     #[error("session name {name:?} already belongs to session {id}; choose another session name")]

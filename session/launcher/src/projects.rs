@@ -78,6 +78,22 @@ pub(crate) fn component(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\0'])
 }
 
+/// An explicit absolute-path argument selects a project directory directly,
+/// bypassing session-name and root-basename matching. The shell has already
+/// expanded `~` and variable spellings; tta itself performs no expansion.
+/// `None` means ordinary name-fragment matching.
+pub fn path_selector(argument: &str) -> Option<PathBuf> {
+    let path = PathBuf::from(argument);
+    path.is_absolute().then_some(path)
+}
+
+/// The project-directory name a path selector ends in: the session-name
+/// default and the exact session needle. Degenerate spellings (`/`, a
+/// `..`-terminated path, an embedded NUL) are `None`.
+pub fn path_selector_name(path: &Path) -> Option<&str> {
+    path.file_name().and_then(|name| name.to_str()).filter(|name| component(name))
+}
+
 pub(crate) struct Scope<'a> {
     pub fragment: &'a str,
     pub indices: Vec<usize>,

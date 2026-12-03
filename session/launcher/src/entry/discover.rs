@@ -11,6 +11,24 @@ use super::{
     select::WorkspaceCatalog,
 };
 
+/// Selection-mode state: root-inventory discovery, or an explicit
+/// absolute-path argument observed directly.
+pub(super) enum Discovery {
+    Roots(Task),
+    Path(PathTask),
+}
+
+/// Path-mode selection state: the explicit argument, its project-directory
+/// name, and the selection-stage identity observation once its read replies.
+pub(super) struct PathTask {
+    /// The explicit absolute argument as supplied.
+    pub path: PathBuf,
+    /// Its basename: the session-name default and the exact session needle.
+    pub name: String,
+    /// The selection-stage canonical-identity reply, set by its read.
+    pub identity: Option<(ReadRequest, PathBuf)>,
+}
+
 /// Root replies can arrive in any order. Settle them in configured slot order.
 pub(super) struct Task {
     fragment: String,

@@ -3,7 +3,11 @@
 use std::path::Path;
 use tta_launcher::{
     Session,
-    entry::{EntryAttempt, action::EntryPlan, protocol::*},
+    entry::{
+        EntryAttempt,
+        action::{EntryDecision, EntryPlan},
+        protocol::*,
+    },
 };
 use tta_runner::observe::{
     self,
@@ -59,6 +63,17 @@ pub fn plan(attempt: &EntryAttempt) -> &EntryPlan {
         panic!("{:?}", attempt.snapshot());
     };
     plan
+}
+/// The root-inventory project of a StartProject decision.
+pub fn inventory_project(attempt: &EntryAttempt) -> &tta_launcher::entry::action::ProjectRef {
+    let EntryDecision::StartProject {
+        project: tta_launcher::entry::action::ProjectSelection::Inventory(project),
+        ..
+    } = plan(attempt).decision()
+    else {
+        panic!("{:?}", attempt.snapshot());
+    };
+    project
 }
 pub fn cause(attempt: &EntryAttempt) -> &EntryError {
     let Waiting::Finished(AttemptOutcome::Stopped { cause, .. }) = attempt.waiting() else {

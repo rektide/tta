@@ -104,6 +104,26 @@ pub struct ProjectRef {
     pub routes: Vec<ProjectRoute>,
 }
 
+/// A chosen project reached by an explicit absolute-path argument: the given
+/// path (the route spelling and pane directory), its basename (the
+/// session-name default and the exact session needle) and the observed
+/// canonical physical directory it resolves to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DirectPath {
+    pub name: String,
+    pub path: PathBuf,
+    /// Observed canonical physical directory the path resolves to.
+    pub physical: PathBuf,
+}
+
+/// How a StartProject decision chose its project: root-inventory matching
+/// with observed routes, or an explicit absolute-path argument.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ProjectSelection {
+    Inventory(ProjectRef),
+    Path(DirectPath),
+}
+
 /// The fixed destination of a scaffold creation: configured slot, observed
 /// physical creation root, new basename and the exact path to be created.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -147,7 +167,7 @@ pub enum EntryDecision {
         via: ClientEntry,
     },
     StartProject {
-        project: ProjectRef,
+        project: ProjectSelection,
         session: NewSessionSpec,
         via: ClientEntry,
     },
@@ -189,6 +209,9 @@ pub enum DecisionBasis {
         matched_by: MatchReason,
     },
     Project(Box<ProjectBasis>),
+    /// An explicit path argument: the session inventory and the path-identity
+    /// observation that produced the direct project selection.
+    Path(Box<PathBasis>),
     Creation(Box<CreationBasis>),
 }
 
@@ -197,6 +220,12 @@ pub struct ProjectBasis {
     pub selection: ReadRequest,
     pub roots: Vec<ReadRequest>,
     pub routes: Vec<ProjectRoute>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PathBasis {
+    pub selection: ReadRequest,
+    pub identity: ReadRequest,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -219,6 +248,7 @@ impl EntryPlan {
         match &self.basis {
             DecisionBasis::Workspace { selection, .. } => selection,
             DecisionBasis::Project(basis) => &basis.selection,
+            DecisionBasis::Path(basis) => &basis.selection,
             DecisionBasis::Creation(basis) => &basis.selection,
         }
     }

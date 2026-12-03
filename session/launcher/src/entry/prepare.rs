@@ -3,7 +3,7 @@ use super::{
         CreationBasis, DecisionBasis, EntryDecision, EntryPlan, GeneratorProgram, NewSessionSpec, PaneDirectory, ProjectBasis, ViewDirectory, ViewNaming,
     },
     discover,
-    protocol::{BoundTarget, EntryError, EntryIntent, GeneratorDefaults, ViewPreference},
+    protocol::{BoundTarget, EntryError, EntryIntent, GeneratorDefaults, ReadRequest, ViewPreference},
     select::WorkspaceMatch,
 };
 
@@ -50,9 +50,9 @@ pub(super) fn enter_view(target: &BoundTarget, found: &WorkspaceMatch) -> EntryP
     }
 }
 
-/// StartProject plan: chosen physical identity, selected route, all routes and
-/// a once-settled new-session spec. Names, paths, startup and window policy
-/// are constructor-checked here, once.
+/// StartProject plan from root-inventory matching: chosen physical identity,
+/// selected route, all routes and a once-settled new-session spec. Names,
+/// paths, startup and window policy are constructor-checked here, once.
 pub(super) fn start_project(
     target: &BoundTarget,
     intent: &EntryIntent,
@@ -66,7 +66,7 @@ pub(super) fn start_project(
     Ok(EntryPlan {
         target: target.clone(),
         decision: EntryDecision::StartProject {
-            project: project.clone(),
+            project: super::action::ProjectSelection::Inventory(project.clone()),
             session: NewSessionSpec {
                 name: name.to_owned(),
                 startup: intent.startup.clone(),
@@ -79,6 +79,38 @@ pub(super) fn start_project(
             selection: selection.request.clone(),
             roots: task.roots_requests().to_vec(),
             routes: project.routes.clone(),
+        })),
+    })
+}
+
+/// StartProject plan from an explicit absolute-path argument: the given path
+/// is the pane directory (the route spelling), its basename the default
+/// session name, and the identity observation the binding anchor.
+pub(super) fn start_path(
+    target: &BoundTarget,
+    intent: &EntryIntent,
+    selection: &super::select::WorkspaceCatalog,
+    direct: &super::action::DirectPath,
+    identity: &ReadRequest,
+) -> Result<EntryPlan, EntryError> {
+    let name = intent.session_name.as_deref().unwrap_or(&direct.name);
+    discover::validate_new_session_name(selection, name)?;
+    super::action::validate_startup(&intent.startup)?;
+    Ok(EntryPlan {
+        target: target.clone(),
+        decision: EntryDecision::StartProject {
+            project: super::action::ProjectSelection::Path(direct.clone()),
+            session: NewSessionSpec {
+                name: name.to_owned(),
+                startup: intent.startup.clone(),
+                directory: PaneDirectory::new(intent.directory.as_deref().unwrap_or(&direct.path))?,
+                window: intent.window.clone(),
+            },
+            via: target.client,
+        },
+        basis: DecisionBasis::Path(Box::new(super::action::PathBasis {
+            selection: selection.request.clone(),
+            identity: identity.clone(),
         })),
     })
 }

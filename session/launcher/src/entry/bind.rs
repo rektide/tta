@@ -68,12 +68,25 @@ pub(super) fn check(plan: &EntryPlan, sessions: &WorkspaceCatalog, evidence: &Co
         EntryDecision::StartProject { project, session, .. } => {
             fresh_name_check(&session.name, sessions)?;
             let observed = evidence.route().expect("chart reads route identity for StartProject");
-            if observed != &project.route.directory {
-                return Err(EntryError::RouteChanged {
-                    route: Box::new(project.route.clone()),
-                    expected: project.route.directory.clone(),
-                    observed: observed.clone(),
-                });
+            match project {
+                super::action::ProjectSelection::Inventory(project) => {
+                    if observed != &project.route.directory {
+                        return Err(EntryError::RouteChanged {
+                            route: Box::new(project.route.clone()),
+                            expected: project.route.directory.clone(),
+                            observed: observed.clone(),
+                        });
+                    }
+                }
+                super::action::ProjectSelection::Path(direct) => {
+                    if observed != &direct.physical {
+                        return Err(EntryError::PathChanged {
+                            path: direct.path.clone(),
+                            expected: direct.physical.clone(),
+                            observed: observed.clone(),
+                        });
+                    }
+                }
             }
             Ok(())
         }
