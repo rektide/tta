@@ -49,6 +49,7 @@ fn pure_journeys() {
         name: "work".into(),
         group: None,
         attached: 1,
+        metrics: Default::default(),
     }]);
     complete(&mut attempt, Observation::Sessions(sessions.clone()));
     complete(

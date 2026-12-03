@@ -29,6 +29,7 @@ pub fn sessions(names: &[&str]) -> Vec<Session> {
             name: (*name).into(),
             group: None,
             attached: 1,
+            metrics: Default::default(),
         })
         .collect()
 }

@@ -36,6 +36,7 @@ pub fn seed() -> Observation {
         name: "seed".into(),
         group: None,
         attached: 1,
+        metrics: Default::default(),
     }]))
 }
 pub fn project(attempt: &mut EntryAttempt) {

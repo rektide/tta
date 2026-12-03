@@ -17,6 +17,14 @@ pub use tmax::operation::SessionId;
 pub use validation::ResolveError;
 pub use workspace::{satellite_alias, satellite_name, session_names, validate_satellite_prefix};
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct SessionMetrics {
+    pub windows: u32,
+    pub created: Option<i64>,
+    pub activity: Option<i64>,
+    pub last_attached: Option<i64>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Session {
     pub id: SessionId,
@@ -27,6 +35,8 @@ pub struct Session {
     /// Number of clients attached to this session, not the entire group.
     /// Occupancy is a fresh allocation fact, not part of session identity.
     pub attached: u32,
+    /// Read-only display telemetry observed alongside the session row.
+    pub metrics: SessionMetrics,
 }
 
 impl From<tmax::query::Session> for Session {
@@ -36,6 +46,12 @@ impl From<tmax::query::Session> for Session {
             name: session.name,
             group: session.grouped.then_some(session.group),
             attached: session.attached,
+            metrics: SessionMetrics {
+                windows: session.windows,
+                created: session.created,
+                activity: session.activity,
+                last_attached: session.last_attached,
+            },
         }
     }
 }

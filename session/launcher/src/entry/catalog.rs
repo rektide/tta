@@ -42,11 +42,71 @@ pub struct Project {
     pub routes: Vec<ProjectRoute>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ViewStats {
+    pub attached: u32,
+    pub windows: u32,
+    pub created: Option<i64>,
+    pub activity: Option<i64>,
+    pub last_attached: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct WorkspaceSummary {
+    /// Total clients attached across all views in this workspace group.
+    pub attached: u32,
+    /// Window count for this workspace.
+    pub windows: u32,
+    /// Oldest creation timestamp (Unix seconds) across views in the group.
+    pub created: Option<i64>,
+    /// Newest activity timestamp (Unix seconds) across views in the group.
+    pub activity: Option<i64>,
+    /// Newest last-attached timestamp (Unix seconds) across views in the group.
+    pub last_attached: Option<i64>,
+}
+
+impl WorkspaceSummary {
+    fn record(&mut self, stats: ViewStats) {
+        self.attached = self.attached.saturating_add(stats.attached);
+        self.windows = self.windows.max(stats.windows);
+        self.created = match (self.created, stats.created) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        self.activity = match (self.activity, stats.activity) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        self.last_attached = match (self.last_attached, stats.last_attached) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Workspace {
     pub key: WorkspaceKey,
     pub views: Vec<ViewRef>,
+    pub view_stats: Vec<ViewStats>,
     pub aliases: Vec<String>,
+    pub summary: WorkspaceSummary,
+}
+
+impl Workspace {
+    /// Canonical display/selector name for this workspace group: prefers the
+    /// oldest view (recovering the base alias if only satellites remain).
+    pub fn display_selector(&self, satellite_prefix: &str) -> String {
+        let primary = self
+            .views
+            .iter()
+            .zip(&self.view_stats)
+            .min_by_key(|(_, stats)| stats.created.unwrap_or(i64::MAX))
+            .map(|(view, _)| view.fingerprint.name.as_str())
+            .or_else(|| self.views.first().map(|view| view.fingerprint.name.as_str()))
+            .unwrap_or("");
+        crate::satellite_alias(primary, satellite_prefix).to_owned()
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -440,11 +500,22 @@ impl CatalogQuery {
                     workspaces.push(Workspace {
                         key: key.clone(),
                         views: Vec::new(),
+                        view_stats: Vec::new(),
                         aliases: Vec::new(),
+                        summary: WorkspaceSummary::default(),
                     });
                     workspaces.len() - 1
                 });
+                let stats = ViewStats {
+                    attached: session.attached,
+                    windows: session.metrics.windows,
+                    created: session.metrics.created,
+                    activity: session.metrics.activity,
+                    last_attached: session.metrics.last_attached,
+                };
                 workspaces[index].views.push(view);
+                workspaces[index].view_stats.push(stats);
+                workspaces[index].summary.record(stats);
                 let alias = crate::satellite_alias(&session.name, prefix).to_owned();
                 if alias != session.name && names.contains(&alias) && !workspaces[index].aliases.contains(&alias) {
                     workspaces[index].aliases.push(alias);
@@ -597,6 +668,7 @@ mod tests {
                 name: "view-project-42".into(),
                 group: Some("project".into()),
                 attached: 0,
+                metrics: Default::default(),
             }]))),
         );
         supply(
@@ -743,12 +815,14 @@ mod tests {
                     name: "zerofs.md".into(),
                     group: None,
                     attached: 0,
+                    metrics: Default::default(),
                 },
                 crate::Session {
                     id: "$8".parse().unwrap(),
                     name: "plain".into(),
                     group: None,
                     attached: 0,
+                    metrics: Default::default(),
                 },
             ]))),
         );
@@ -773,6 +847,7 @@ mod tests {
                 name: "be\nll".into(),
                 group: None,
                 attached: 0,
+                metrics: Default::default(),
             }]))),
         );
         supply(&mut second, Ok(inventory("/root", "/root", &[])));

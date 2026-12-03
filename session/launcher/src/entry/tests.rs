@@ -44,6 +44,7 @@ fn session(id: u32, name: &str, group: Option<&str>) -> crate::Session {
         name: name.into(),
         group: group.map(str::to_owned),
         attached: 1,
+        metrics: Default::default(),
     }
 }
 

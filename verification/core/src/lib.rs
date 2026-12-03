@@ -53,6 +53,7 @@ fn session() -> Session {
         name: NAME.into(),
         group: None,
         attached: 1,
+        metrics: Default::default(),
     }
 }
 
