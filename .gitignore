@@ -1,5 +1,7 @@
 /target/
 /.test-agent/
+/desktop/vicinae/node_modules/
+/desktop/vicinae/build/
 
 # Beads / Dolt files (added by bd init)
 .dolt/

@@ -113,7 +113,7 @@ done; tmux keeps the work alive.
 tta myproject                            # focus its window, resume it, or start it from ~/src
 tta ~/code/newproject                    # enter the project at a path; the session is named newproject
 tta --group myproject                    # in another terminal: independent view, same work
-tta --group=false myproject              # intentionally share window selection
+tta --no-group myproject                 # intentionally share window selection (--group=false)
 tta --ssh work myproject                 # target needs tmux, not installed tta
 tta myproject -- nvim 'file with spaces'  # start nvim only if creating a session
 tta --scaffold=mine new-project           # generate a project, then enter it
@@ -136,7 +136,7 @@ directly or render as POSIX shell.
 [Resolve a unique session](doc/entry/README.md#guarded-session-resolution) ·
 [Full executable chart](doc/entry/attempt-graph.md)
 
-**Design inquiry:** [Using TTA completion and entry from a Vicinae picker](design/desktop/actions/README.md).
+**Vicinae extension:** [Open Workspace omni-picker](desktop/vicinae/README.md) · **Design inquiry:** [Using TTA completion and entry from a Vicinae picker](design/desktop/actions/README.md).
 
 ## Architecture at a glance
 
@@ -244,8 +244,8 @@ and requests activation on the connection that listed the window. A selected
 Wayland handle cannot be exported: `--print-shell` reports that limitation
 instead of silently retargeting by title or printing a different tmux action.
 
-Use `--focus-window=false` to skip the shortcut once, or export `TTA_FOCUS_WINDOW=0`
-to turn it off by default. Explicit `--group` / `--group=false`, named or path
+Use `--no-focus-window` (`--focus-window=false`) to skip the shortcut once, or export `TTA_FOCUS_WINDOW=0`
+to turn it off by default. Explicit `--group` / `--no-group` (`--group=false`), named or path
 tmux socket overrides, qualified `@N/name` selectors, absolute-path arguments,
 SSH and completion skip desktop lookup.
 
@@ -262,7 +262,7 @@ When entry reaches tmux, that distinction gives two entry modes:
   it has no attached clients. If it is occupied, tta creates a satellite session
   in the same group, giving each terminal independent window selection over
   the same underlying work.
-- **`tta --group=false myproject`** joins the selected session directly. Clients
+- **`tta --no-group myproject`** (or `--group=false`) joins the selected session directly. Clients
   attached to that same session follow its current-window selection together.
 - Inside tmux, tta switches a current client to the chosen session; outside it attaches
   a terminal. Explicit `--group` selects the same independent policy as the default.
@@ -343,7 +343,7 @@ A created session names its initial window after itself, so the status line
 leads with the project you entered. Naming a window makes tmux disable
 `automatic-rename` for it: the name sticks instead of following the running
 command. `--window-name=NAME` renames the initial window (spaces, `.`, `:`,
-and `#` allowed), and `--window-name=false` skips naming entirely to keep
+and `#` allowed), and `--no-window-name` (`--window-name=false`) skips naming entirely to keep
 tmux's automatic renaming. The window name is a tmux format-escaped literal
 like the session name.
 
@@ -357,7 +357,7 @@ within the same server rather than nesting a client. Which client moves follows
 | --- | --- | --- |
 | Existing workspace with idle primary, omitted grouping or `--group` | Attach to primary by ID | Switch a current client to primary by ID |
 | Existing workspace with occupied or absent primary, omitted grouping or `--group` | Create a satellite, then attach | Create a satellite, then switch a current client |
-| Existing session with `--group=false` | Attach by session ID | Switch a client by session ID |
+| Existing session with `--no-group` / `--group=false` | Attach by session ID | Switch a client by session ID |
 | Project directory | Create and attach | Create detached, then switch on success |
 | Missing project, configured scaffold active | Generate, then create and attach | Generate, create detached, then switch |
 
@@ -491,7 +491,7 @@ voodoo = ""
 ```sh
 tta new-project                   # use the configured default on a clean miss
 tta --scaffold=mine new-project    # choose a generator explicitly
-tta --scaffold=false new-project   # require an existing session or directory
+tta --no-scaffold new-project     # require an existing session or directory (--scaffold=false)
 ```
 
 The default build enables scaffolding on miss, but **an empty or absent registry
@@ -739,10 +739,10 @@ stays a name fragment.
 | `TTA_SOCKET_PATH` | Either socket option | tmux `-S` path; relative to invocation cwd |
 | `TTA_TMUX` | `--tmux` | Client executable, default `tmux` on PATH |
 | `TTA_TMUX_CONFIG` | `--tmux-config` | Startup configuration passed with `-f` |
-| `TTA_TRACE` | `--trace` / `--trace=false` | JSON stderr diagnostics; `true`/`1` or `false`/`0`; default off |
-| `TTA_FOCUS_WINDOW` | `--focus-window[=true/false]` | Prefer an existing desktop window for local entry; `true`/`1` or `false`/`0`; default on |
+| `TTA_TRACE` | `--trace` / `--no-trace` (`--trace=false`) | JSON stderr diagnostics; `true`/`1` or `false`/`0`; default off |
+| `TTA_FOCUS_WINDOW` | `--focus-window[=true/false]` / `--no-focus-window` | Prefer an existing desktop window for local entry; `true`/`1` or `false`/`0`; default on |
 | `TTA_WINDOW_BACKEND` | `--window-backend` | `auto` (default) or a compiled desktop backend: `umbriel`, `niri`, `umbriel-cli`, `wayland` |
-| `TTA_SCAFFOLD` | `--scaffold[=NAME]` / `--scaffold=false` | Generator name; `default`/`true`/`1` for default; `false`/`0`/`off`/`none` to disable |
+| `TTA_SCAFFOLD` | `--scaffold[=NAME]` / `--no-scaffold` (`--scaffold=false`) | Generator name; `default`/`true`/`1` for default; `false`/`0`/`off`/`none` to disable |
 | `TTA_CONFIG` | — | Scaffold registry path; default XDG/HOME location |
 | `TTA_SATELLITE_PREFIX` | `--satellite-prefix` | Satellite decoration and alias recognition; default `_` |
 
@@ -768,7 +768,7 @@ explicit caller roots replace target defaults and resolve on the target.
 Either explicit socket selector suppresses both environment socket selectors.
 Setting both selectors at the same active layer is an error. Invalid active
 backend/trace values fail before lookup; explicit overrides ignore replaced
-environment values. Grouping (`--group[=true/false]`), initial directory, startup argv, session naming,
+environment values. Grouping (`--group[=true/false]` / `--no-group`), initial directory, startup argv, session naming,
 and shell-output modes remain explicit per invocation.
 
 ### Endpoint and client options
@@ -800,7 +800,7 @@ tta --ssh work --target-env PATH=/usr/bin:/bin --scaffold=false myproject
 ```
 
 The default shell is the **target's** `$SHELL`, then `/bin/sh`; login startup is
-enabled (`--target-login=false` disables it), interactive startup is opt-in.
+enabled (`--no-target-login` / `--target-login=false` disables it), interactive startup is opt-in.
 `--target-env NAME=VALUE` and `--target-unset NAME` apply after startup. The same
 setup runs for every non-PTY probe and the final PTY action. The first observed
 physical cwd is frozen for subsequent operations. `--target-cwd` selects invocation
@@ -919,6 +919,7 @@ the same protocol drives local CLI runs, SSH targets and embedded consumers.
 | [`tta-scaffold-rekon`](scaffold/rekon/src/lib.rs) / [`tta-scaffold-rekon-native`](scaffold/rekon-native/src/lib.rs) | Feature-gated adapters returning command expressions |
 | [`tta`](app/cli/src/main.rs) | CLI/environment policy, tracing and terminal handoff |
 | [`shell/zsh`](shell/zsh/functions/_tta) | Live completion through read-only catalog queries |
+| [`desktop/vicinae`](desktop/vicinae/README.md) | Vicinae omni-picker extension for windows, tmux sessions, projects, and direct `tta` entry |
 | [`tta-verify`](verification/driver/src/lib.rs) | Reusable runtime exercise/observation library and verification command |
 | [`tta-core-witness`](verification/core/README.md) | Runner-free supplied-facts attempt exercises and protocol rejection checks, with a package-only dependency witness |
 

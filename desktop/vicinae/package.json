@@ -1,0 +1,99 @@
+{
+  "$schema": "https://raw.githubusercontent.com/vicinaehq/vicinae/refs/heads/main/extra/schemas/extension.json",
+  "name": "tta",
+  "title": "TTA",
+  "version": "0.1.0",
+  "description": "Focus desktop windows, attach to tmux workspaces, and open or scaffold project sessions with tta.",
+  "categories": [
+    "Developer Tools",
+    "Productivity"
+  ],
+  "license": "MIT",
+  "author": "rektide",
+  "icon": "icon.svg",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rektide/tta.git"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "vici build -o build",
+    "dev": "vici develop",
+    "lint": "vici lint",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run test"
+  },
+  "dependencies": {
+    "@vicinae/api": "^0.20.12"
+  },
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "@types/react": "^19.2.14",
+    "typescript": "^5.9.2"
+  },
+  "commands": [
+    {
+      "name": "open",
+      "title": "Open Workspace",
+      "subtitle": "TTA",
+      "description": "Focus a desktop window, attach to a tmux workspace, or open a project session via tta.",
+      "keywords": [
+        "tta",
+        "tmux",
+        "window",
+        "project",
+        "workspace",
+        "session"
+      ],
+      "mode": "view",
+      "preferences": [
+        {
+          "name": "ttaPath",
+          "type": "textfield",
+          "title": "TTA Binary",
+          "description": "Path or executable name for tta (defaults to PATH, ~/.local/bin/tta, ~/.cargo/bin/tta)",
+          "default": "tta",
+          "required": false
+        },
+        {
+          "name": "roots",
+          "type": "textfield",
+          "title": "Project Roots",
+          "description": "Optional colon-separated ordered --root paths (leave blank to use TTA environment defaults)",
+          "required": false
+        },
+        {
+          "name": "socketName",
+          "type": "textfield",
+          "title": "tmux Socket Name",
+          "description": "Optional tmux socket label (--socket-name)",
+          "required": false
+        },
+        {
+          "name": "socketPath",
+          "type": "textfield",
+          "title": "tmux Socket Path",
+          "description": "Optional tmux socket path (--socket-path)",
+          "required": false
+        },
+        {
+          "name": "showWindows",
+          "type": "checkbox",
+          "title": "Desktop Windows",
+          "label": "Include open desktop windows (via tta winstate, falling back to Vicinae WM)",
+          "description": "List live desktop windows alongside tmux sessions and project directories",
+          "default": true,
+          "required": false
+        },
+        {
+          "name": "terminalProgram",
+          "type": "textfield",
+          "title": "Terminal Launcher",
+          "description": "Optional terminal launcher override passed to tta --terminal-program (defaults to TTA_TERMINAL or xdg-terminal-exec)",
+          "required": false
+        }
+      ]
+    }
+  ]
+}
