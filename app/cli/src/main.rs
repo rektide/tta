@@ -25,6 +25,8 @@ use tta_runner::observe::{self, local as read_local};
 
 mod desktop;
 mod environment;
+mod inventory;
+mod terminal;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
 enum Backend {
@@ -40,11 +42,11 @@ enum Backend {
 #[command(
     version,
     about,
-    after_help = "Plain local entry first tries to focus a matching desktop window.\nFor tmux entry, matching is case-sensitive and literal: exact session name, then workspace alias, then shortest substring.\nTies across distinct workspaces are ambiguous. Sessions take priority over directories.\nUse --group for an independent tmux view or --group=false to share window selection.\nExample: tta_plan=$(tta --print-shell project) && eval \"$tta_plan\""
+    after_help = "Plain local entry first tries to focus a matching desktop window.\nFor tmux entry, matching is case-sensitive and literal: exact session name, then workspace alias, then shortest substring.\nTies across distinct workspaces are ambiguous. Sessions take priority over directories.\nUse --group for an independent tmux view or --no-group (--group=false) to share window selection.\nExample: tta_plan=$(tta --print-shell project) && eval \"$tta_plan\""
 )]
 struct Args {
     /// Observe and launch on an SSH target; the target needs no installed tta
-    #[arg(long, conflicts_with = "completion_candidates")]
+    #[arg(long, conflicts_with_all = ["completion_candidates", "inventory"])]
     ssh: Option<String>,
     /// Literal OpenSSH option/argument, repeated (use = for leading '-')
     #[arg(long, requires = "ssh", allow_hyphen_values = true)]
@@ -62,8 +64,11 @@ struct Args {
     #[arg(long, requires = "ssh")]
     target_shell: Option<String>,
     /// Run target shell login startup before every probe and handoff
-    #[arg(long, requires = "ssh", num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    #[arg(long, requires = "ssh", num_args = 0..=1, require_equals = true, default_missing_value = "true", overrides_with = "no_target_login")]
     target_login: Option<bool>,
+    /// Skip target shell login startup before probes and handoff (alias for --target-login=false)
+    #[arg(long, requires = "ssh", overrides_with = "target_login")]
+    no_target_login: bool,
     /// Run target shell interactive startup too (probes still have no PTY)
     #[arg(long, requires = "ssh")]
     target_interactive: bool,
@@ -77,11 +82,20 @@ struct Args {
     #[arg(long, requires = "ssh")]
     target_unset: Vec<String>,
     /// Window, session or immediate project directory name fragment (not a glob)
-    #[arg(required_unless_present = "completion_candidates")]
+    #[arg(required_unless_present_any = ["completion_candidates", "inventory"])]
     argument: Option<String>,
     /// Read-only shell completion inventory (one name per line)
-    #[arg(long, hide = true, value_enum, conflicts_with_all = ["argument", "print_shell", "exec_shell", "session_name", "window_name", "scaffold"])]
+    #[arg(long, hide = true, value_enum, conflicts_with_all = ["argument", "inventory", "new_terminal", "print_shell", "exec_shell", "session_name", "window_name", "no_window_name", "scaffold", "no_scaffold"])]
     completion_candidates: Option<CompletionCandidates>,
+    /// Show read-only workspace/window/project inventory [default: table; --inventory=json for structured output]
+    #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "table", conflicts_with_all = ["argument", "completion_candidates", "new_terminal", "print_shell", "exec_shell", "session_name", "window_name", "no_window_name", "scaffold", "no_scaffold"])]
+    inventory: Option<inventory::Format>,
+    /// Launch a new terminal running tta in the user's shell if no desktop window is focused
+    #[arg(long)]
+    new_terminal: bool,
+    /// Terminal launcher executable for --new-terminal [env: TTA_TERMINAL; default: xdg-terminal-exec]
+    #[arg(long, requires = "new_terminal")]
+    terminal_program: Option<OsString>,
     /// Ordered project roots, repeatable
     /// [env: TTA_ROOTS as a JSON array, then TTA_ROOT, then home-relative PROJECTS_DIR; default: $HOME/src]
     #[arg(long)]
@@ -90,25 +104,37 @@ struct Args {
     #[arg(long)]
     session_name: Option<String>,
     /// Name a new session's initial window (naming disables automatic-rename for it)
-    /// [default: the session name; --window-name=NAME renames it, --window-name=false leaves it unnamed]
-    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "default")]
+    /// [default: the session name; --window-name=NAME renames it, --no-window-name / --window-name=false leaves it unnamed]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "default", overrides_with = "no_window_name")]
     window_name: Option<String>,
+    /// Leave a new session's initial window unnamed (alias for --window-name=false)
+    #[arg(long, overrides_with = "window_name")]
+    no_window_name: bool,
     /// Scaffold a missing project before creating its session
-    /// [env: TTA_SCAFFOLD; --scaffold=NAME picks a configured generator, a bare --scaffold uses the configured default, --scaffold=false disables]
-    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "default")]
+    /// [env: TTA_SCAFFOLD; --scaffold=NAME picks a configured generator, a bare --scaffold uses the configured default, --no-scaffold / --scaffold=false disables]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "default", overrides_with = "no_scaffold")]
     scaffold: Option<String>,
+    /// Disable scaffolding on a missing project (alias for --scaffold=false)
+    #[arg(long, overrides_with = "scaffold")]
+    no_scaffold: bool,
     /// Explicit scaffold registry path (on the target for --ssh)
     #[arg(long)]
     scaffold_config: Option<PathBuf>,
     /// Prefer an existing desktop window for local entry [env: TTA_FOCUS_WINDOW; default: true]
-    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", overrides_with = "no_focus_window")]
     focus_window: Option<bool>,
+    /// Skip desktop window lookup and enter tmux directly (alias for --focus-window=false)
+    #[arg(long, overrides_with = "focus_window")]
+    no_focus_window: bool,
     /// Desktop window backend, independent of --backend [env: TTA_WINDOW_BACKEND; default: auto]
     #[arg(long, value_enum)]
     window_backend: Option<desktop::Backend>,
-    /// Independent view (default): reuse an idle primary, otherwise create a satellite; --group=false shares window selection
-    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    /// Independent view (default): reuse an idle primary, otherwise create a satellite; --no-group / --group=false shares window selection
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", overrides_with = "no_group")]
     group: Option<bool>,
+    /// Share window selection on an existing session (alias for --group=false)
+    #[arg(long, overrides_with = "group")]
+    no_group: bool,
     /// Satellite name prefix [env: TTA_SATELLITE_PREFIX; default: _]
     #[arg(long)]
     satellite_prefix: Option<String>,
@@ -139,9 +165,35 @@ struct Args {
     /// tmux startup configuration (-f) [env: TTA_TMUX_CONFIG]
     #[arg(long)]
     tmux_config: Option<PathBuf>,
-    /// Structured events on stderr [env: TTA_TRACE; --trace=false disables]
-    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true")]
+    /// Structured events on stderr [env: TTA_TRACE; --no-trace / --trace=false disables]
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", overrides_with = "no_trace")]
     trace: Option<bool>,
+    /// Disable structured events on stderr (alias for --trace=false)
+    #[arg(long, overrides_with = "trace")]
+    no_trace: bool,
+}
+
+impl Args {
+    pub(crate) fn normalize(&mut self) {
+        if self.no_target_login {
+            self.target_login = Some(false);
+        }
+        if self.no_window_name {
+            self.window_name = Some("false".into());
+        }
+        if self.no_scaffold {
+            self.scaffold = Some("false".into());
+        }
+        if self.no_focus_window {
+            self.focus_window = Some(false);
+        }
+        if self.no_group {
+            self.group = Some(false);
+        }
+        if self.no_trace {
+            self.trace = Some(false);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -259,7 +311,13 @@ fn main() -> Result<ExitCode> {
 }
 
 fn run(args: Args) -> Result<ExitCode> {
+    if let Some(format) = args.inventory {
+        return inventory::run(&args, format);
+    }
     if args.ssh.is_some() {
+        if args.new_terminal {
+            return terminal::spawn(&args);
+        }
         return run_ssh(args);
     }
     if matches!(args.completion_candidates, Some(CompletionCandidates::Backends)) {
@@ -285,6 +343,9 @@ fn run(args: Args) -> Result<ExitCode> {
     }
     if let Some(status) = desktop::try_focus(&args)? {
         return Ok(status);
+    }
+    if args.new_terminal {
+        return terminal::spawn(&args);
     }
     let backend = args.backend.unwrap_or_default();
     let mut attempt = EntryAttempt::acquire(context::Acquisition {

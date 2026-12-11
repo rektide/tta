@@ -13,6 +13,7 @@ fn value(name: &str) -> Option<OsString> {
 }
 
 pub(crate) fn configure(mut args: Args) -> Result<Args> {
+    args.normalize();
     // A transport target is a distinct environment: acquisition limits and
     // tracing stay local; launch defaults come from target facts in policy.
     if args.ssh.is_some() {
@@ -52,7 +53,7 @@ pub(crate) fn configure(mut args: Args) -> Result<Args> {
     }
     if args.window_backend.is_none()
         && args.completion_candidates.is_none()
-        && desktop::eligible(&args)
+        && (desktop::eligible(&args) || args.inventory.is_some())
         && let Some(value) = value("TTA_WINDOW_BACKEND")
     {
         let text = value.to_str().ok_or_else(|| anyhow!("TTA_WINDOW_BACKEND must be UTF-8"))?;

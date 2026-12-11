@@ -54,9 +54,73 @@ pub(super) fn eligible(args: &Args) -> bool {
         || set("TTA_SOCKET_PATH"))
 }
 
+#[derive(Clone, Debug, serde::Serialize)]
+pub(super) struct ListedWindow {
+    pub backend: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub socket: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub title: String,
+    pub short_title: String,
+    pub app_id: String,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct WindowListing {
+    pub ok: bool,
+    pub backend: Option<String>,
+    pub error: Option<String>,
+    pub windows: Vec<ListedWindow>,
+}
+
+fn short_title(title: &str) -> String {
+    title.split_once(" - ").map_or(title, |(short, _)| short).to_owned()
+}
+
 #[cfg(not(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland")))]
 pub(super) fn try_focus(_: &Args) -> Result<Option<ExitCode>> {
     Ok(None)
+}
+
+#[cfg(not(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland")))]
+pub(super) fn list_windows(_: &Args) -> WindowListing {
+    WindowListing {
+        ok: false,
+        backend: None,
+        error: Some("no desktop window backends compiled".into()),
+        windows: Vec::new(),
+    }
+}
+
+#[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
+pub(super) fn list_windows(args: &Args) -> WindowListing {
+    let choice = args.window_backend.unwrap_or_default();
+    let mut last_error: Option<String> = None;
+    let mut probe = |kind: winstate::discovery::BackendKind| match kind.probe() {
+        Ok(found) => Some(found),
+        Err(error) => {
+            last_error = Some(error.to_string());
+            tracing::info!(event = "window.lookup.unavailable", backend = ?kind, %error);
+            None
+        }
+    };
+    let found = match choice.kind() {
+        Some(kind) => probe(kind),
+        None => winstate::discovery::candidates()
+            .filter(|kind| Backend::value_variants().iter().any(|option| option.kind() == Some(*kind)))
+            .find_map(probe),
+    };
+    match found {
+        Some(found) => implementations::collect(found),
+        None => WindowListing {
+            ok: false,
+            backend: None,
+            error: last_error.or_else(|| Some("no desktop window backend available".into())),
+            windows: Vec::new(),
+        },
+    }
 }
 
 #[cfg(any(feature = "niri", feature = "umbriel-native", feature = "umbriel-cli", feature = "wayland"))]
@@ -96,6 +160,95 @@ mod implementations {
     use tta_command::{Expression, Handoff};
     use winstate::WindowBackend;
     use winstate::discovery::{Detected, Inventory};
+
+    pub(super) fn collect(found: Detected) -> WindowListing {
+        match found {
+            #[cfg(feature = "umbriel-native")]
+            Detected::Umbriel(Inventory { windows, backend }) => {
+                let socket = std::path::absolute(backend.socket_path())
+                    .ok()
+                    .and_then(|path| path.to_str().map(str::to_owned));
+                WindowListing {
+                    ok: true,
+                    backend: Some("umbriel".into()),
+                    error: None,
+                    windows: windows
+                        .into_iter()
+                        .map(|win| ListedWindow {
+                            backend: "umbriel".into(),
+                            socket: socket.clone(),
+                            id: Some(win.handle.as_str().to_owned()),
+                            short_title: short_title(&win.title),
+                            title: win.title,
+                            app_id: win.app_id,
+                            active: win.active,
+                        })
+                        .collect(),
+                }
+            }
+            #[cfg(feature = "niri")]
+            Detected::Niri(Inventory { windows, backend }) => {
+                let socket = std::path::absolute(backend.socket_path())
+                    .ok()
+                    .and_then(|path| path.to_str().map(str::to_owned));
+                WindowListing {
+                    ok: true,
+                    backend: Some("niri".into()),
+                    error: None,
+                    windows: windows
+                        .into_iter()
+                        .map(|win| ListedWindow {
+                            backend: "niri".into(),
+                            socket: socket.clone(),
+                            id: Some(win.handle.to_string()),
+                            short_title: short_title(&win.title),
+                            title: win.title,
+                            app_id: win.app_id,
+                            active: win.active,
+                        })
+                        .collect(),
+                }
+            }
+            #[cfg(feature = "umbriel-cli")]
+            Detected::UmbrielCli(Inventory { windows, .. }) => WindowListing {
+                ok: true,
+                backend: Some("umbriel-cli".into()),
+                error: None,
+                windows: windows
+                    .into_iter()
+                    .map(|win| ListedWindow {
+                        backend: "umbriel-cli".into(),
+                        socket: None,
+                        id: None,
+                        short_title: short_title(&win.title),
+                        title: win.title,
+                        app_id: win.app_id,
+                        active: win.active,
+                    })
+                    .collect(),
+            },
+            #[cfg(feature = "wayland")]
+            Detected::Wayland(Inventory { windows, .. }) => WindowListing {
+                ok: true,
+                backend: Some("wayland".into()),
+                error: None,
+                windows: windows
+                    .into_iter()
+                    .map(|win| ListedWindow {
+                        backend: "wayland".into(),
+                        socket: None,
+                        id: None,
+                        short_title: short_title(&win.title),
+                        title: win.title,
+                        app_id: win.app_id,
+                        active: win.active,
+                    })
+                    .collect(),
+            },
+            #[allow(unreachable_patterns)]
+            _ => unreachable!("discovery only probes backends enabled in this CLI"),
+        }
+    }
 
     pub(super) fn select(found: Detected, args: &Args, selector: &str) -> Result<Option<ExitCode>> {
         match found {
@@ -204,6 +357,7 @@ pub(super) mod native {
     use winstate::WindowBackend;
 
     const ACTION: &str = "--internal-window-focus";
+    const PUBLIC_ACTION: &str = "--focus-window-id";
 
     pub(super) fn plan(choice: Backend, socket: &Path, id: impl Into<OsString>) -> Result<Expression> {
         let socket = std::path::absolute(socket)?;
@@ -222,7 +376,7 @@ pub(super) mod native {
     }
 
     #[derive(Parser)]
-    #[command(name = "tta --internal-window-focus")]
+    #[command(name = "tta --focus-window-id")]
     struct Focus {
         #[arg(value_enum)]
         backend: Backend,
@@ -230,11 +384,15 @@ pub(super) mod native {
         id: String,
     }
 
-    /// Exported plans carry the exact backend, socket and ID. The helper has
+    /// Direct window activation carrying an exact backend, socket and ID. Has
     /// no lookup, environment configuration, or alternate mutation path.
+    /// Accepts both `--focus-window-id` and the legacy `--internal-window-focus`
+    /// emitted by exported `--print-shell` plans.
     pub(crate) fn run_plan() -> Option<Result<ExitCode>> {
         let mut argv = env::args_os().skip(1);
-        (argv.next()?.as_os_str() == ACTION).then(|| apply(Focus::parse_from(std::iter::once(OsString::from(ACTION)).chain(argv))))
+        let first = argv.next()?;
+        (first.as_os_str() == PUBLIC_ACTION || first.as_os_str() == ACTION)
+            .then(|| apply(Focus::parse_from(std::iter::once(first).chain(argv))))
     }
 
     fn apply(focus: Focus) -> Result<ExitCode> {
