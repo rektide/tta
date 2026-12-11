@@ -15,7 +15,6 @@
     "type": "git",
     "url": "git+https://github.com/rektide/tta.git"
   },
-  "type": "module",
   "scripts": {
     "build": "vici build -o build",
     "dev": "vici develop",
